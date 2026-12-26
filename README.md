@@ -17,6 +17,12 @@ The speaker keeps promising three days for a task that takes more than a week. E
 
 On **20 held-out conversational questions**, the intended entry reached the top three **8 times** with hybrid retrieval, up from **3** with BM25. It reached the top 12 in **9 cases**, up from **8**. Most of the gain came from reordering results. These are synthetic retrieval tests with one target per question. [See the misses, direct questions and evaluation method](docs/retrieval.md).
 
+## Can a second model recover a missed passage?
+
+I tested a cross-encoder on **30 new Chinese paraphrases** from 13 sections outside the earlier benchmark. The target reached the first 12 results for **20** questions with BM25, **22** with hybrid search, **23** with a larger search alone and **28** after local BGE reranking. The two remaining targets never made the shortlist.
+
+The model also pushed two earlier examples out of the top 12, including the project estimate above. I kept it optional. [Inspect those failures and replay the experiment](docs/reranking.md) with Node.js and the saved scores.
+
 ## From a question to a source
 
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
@@ -65,6 +71,10 @@ ACCESS_CODE="替换为自己的访问口令"
 1. 将项目复制到你自己的 GitHub 仓库。在 [Cloudflare Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/) 中导入该仓库，选择主分支。静态文件目录填写 `public`，无需前端构建步骤。
 2. 在项目的 [Variables and Secrets](https://developers.cloudflare.com/pages/functions/bindings/#secrets) 中将 `DEEPSEEK_API_KEY` 和 `ACCESS_CODE` 设为 Secret，保存并重新部署。可选变量 `MODEL` 和 `UPSTREAM_URL` 用于更换兼容的模型和接口。
 3. 用手机打开分配的网址，输入口令。可以从 Safari 的分享菜单或安卓浏览器的菜单添加到主屏幕。更换口令后请重新部署，家人下次提问时需重新输入口令。
+
+### 可选的重排序
+
+默认不调用额外模型。如需实验，先阅读[评测和回退策略](docs/reranking.md)，在预览环境中将 Workers AI 绑定为 `AI`，并设置 `RERANKER=bge`。这会把当前问题、最多一条历史提问和候选摘要发给 Workers AI，可能产生额外费用。移除变量即可关闭。响应头 `X-Reranker` 显示本次实际用到的方式。
 
 ### 检索配置
 

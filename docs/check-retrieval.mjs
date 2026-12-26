@@ -1,31 +1,9 @@
 #!/usr/bin/env node
 // Node 22+ · uses the same tokenizer, cosine search and fusion as POST /api/ask.
 // No generation requests, credentials, or family conversations.
-import { readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { buildIndex, search } from "../lib/bm25.mjs";
-import { denseIndex, encodeEntries } from "../lib/embeddings.mjs";
-import { checkedModel } from "../lib/assets.mjs";
 import { retrieve, TOP_K } from "../lib/retrieval.mjs";
-
-const revision = 'dff19db00353fefaff023827119a9349575f686f';
-const blob = 'ce6336e345fb8e2685f3a9ac81ce27139ac50209';
-const url = `https://raw.githubusercontent.com/DongyuanZhai/family-guide/${revision}/public/entries.json`;
-
-// Provisional single-entry labels from the book. Two synthetic phrasings per topic.
-// These are development examples, not independent test cases or generated answers.
-const pairs = [
-  ["3-1","写报告时手机通知总打断我，该怎么设置？","干活时桌上的屏幕一亮我就走神，怎么办？"],
-  ["3-5","每天查几次邮件比较合适？","每封信一来我就点开看，能不能攒到一起再回？"],
-  ["4-4","项目工期总是估短了，怎么估更准？","我每回都跟老板说三天能做完，结果一周还交不了，下次怎么报时间？"],
-  ["4-5","开会前要不要发议程？","大家坐下来才开始想今天要聊啥，怎么提前避免？"],
-  ["4-15","怎么限制自己刷短视频的时间？","本来只想在抖音看五分钟，一抬头两小时过去了，咋办？"],
-  ["4-18","选住处时通勤时间有多重要？","新房子便宜些，可我每天上下班得多坐一小时地铁，值得搬吗？"],
-  ["5-1","怎么关掉不用的自动续费？","视频会员早就不看了，怎么每个月还从我卡里划钱？"],
-  ["5-4","手机和宽带套餐多久检查一次？","我每月话费一百多，流量总用不完，有办法少交点吗？"],
-  ["5-11","买电子产品要不要加钱买延长保修？","买冰箱时店员劝我多掏几百块，坏了多管两年，划算吗？"],
-  ["23-17","不同题型是混着练还是分开练？","复习数学时，要把一种题做完二十道再换下一种吗？"],
-];
+import { loadSnapshot, readPairs } from "../eval/snapshot.mjs";
 
 function rank(list, id) {
   return list.slice(0, TOP_K).findIndex(entry => entry.id === id) + 1 || null;
@@ -60,23 +38,12 @@ function evaluate(cases, store, uniform) {
 
 async function run() {
   const path = process.argv.slice(2).find(arg => arg !== "--json") || "public/entries.json";
-  let data;
-  if (path === "--snapshot") {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Snapshot request failed with HTTP " + response.status);
-    data = Buffer.from(await response.arrayBuffer());
-  } else {
-    data = await readFile(path);
-  }
-  const actual = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
-  if (actual !== blob) throw new Error("Different snapshot. Review target IDs before scoring. Use --snapshot for the original data.");
-  const { entries, commit, builtAt } = JSON.parse(data);
-  const model = await checkedModel(await readFile(new URL("../public/zh-model.bin", import.meta.url)));
-  const index = buildIndex(entries);
+  const { revision, commit, builtAt, store } = await loadSnapshot(path);
+  const { entries, index } = store;
   const uniform = buildIndex(entries, true);
-  const store = { entries, index, vectors: denseIndex(model, encodeEntries(model, entries), entries.length) };
+  const pairs = await readPairs("development.json");
   const development = evaluate(pairs, store, uniform);
-  const extra = JSON.parse(await readFile(new URL("holdout.json", import.meta.url)));
+  const extra = await readPairs("../docs/holdout.json");
   const holdout = evaluate(extra, store, uniform);
   // A one-word probe, never added to either set of counts.
   const original = pairs.find(([id]) => id === "4-4")[2];
