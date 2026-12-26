@@ -1,9 +1,8 @@
 // Node 22+. Export only synthetic query/passage pairs or replay local BGE scores.
 import { parseArgs } from "node:util";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { loadSnapshot, readPairs } from "./snapshot.mjs";
-import { MODEL, modelInput, orderByScore, shortlist } from "../lib/rerank.mjs";
+import { shortlist } from "../lib/rerank.mjs";
+import { readLog, scoringInput, replay } from "./replay.mjs";
 import { TOP_K } from "../lib/retrieval.mjs";
 
 const { values: flags } = parseArgs({ options: {
@@ -42,8 +41,7 @@ async function run() {
     ["unseen", await readPairs("rerank-cases.json")],
   ];
   const recorded = flags.inputs ? [] :
-    (await readFile(flags.scores || new URL("bge-scores.jsonl", import.meta.url), "utf8"))
-      .trim().split(/\r?\n/).map(line => JSON.parse(line));
+    await readLog(flags.scores || new URL("bge-scores.jsonl", import.meta.url));
   const rows = [];
   const ids = new Set(), queries = new Set(), oldSections = new Set();
   for (const [split, examples] of groups) {
@@ -60,19 +58,12 @@ async function run() {
         if (initial.mode !== "hybrid" || initial.hits[0]?.title === query.trim()) {
           throw new Error("This case would bypass the reranker: " + id);
         }
-        const input = modelInput(candidates, query);
-        // Bind scores to the actual text and candidate order, including duplicate titles.
-        const digest = createHash("sha256").update(JSON.stringify([MODEL, candidates.map(c => c.id), input])).digest("hex");
+        const example = scoringInput(candidates, query);
         if (flags.inputs) {
-          console.log(JSON.stringify({ digest, input }));
+          console.log(JSON.stringify(example));
           continue;
         }
-        const saved = recorded[rows.length];
-        if (saved?.digest !== digest || !Array.isArray(saved.scores)) {
-          throw new Error("Missing or stale scores for " + id + " " + style + ". Regenerate from --inputs.");
-        }
-        const hits = orderByScore(candidates, saved.scores.map((score, id) => ({ id, score })));
-        if (!hits) throw new Error("Invalid scores for " + id);
+        const { hits } = replay(candidates, example, recorded[rows.length], id + " " + style);
         rows.push({ split, id, style, query, target: target.title,
           bm25: position(initial.lexical.slice(0, TOP_K), id), hybrid: position(initial.hits, id),
           wider: position(wider.slice(0, TOP_K), id), candidate: position(candidates, id),

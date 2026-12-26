@@ -83,7 +83,8 @@ def main():
         start = time.perf_counter()
         scores, tokens = model.score(data["query"], data["contexts"])
         elapsed = round((time.perf_counter() - start) * 1000, 2)
-        print(json.dumps({"digest": row["digest"], "scores": scores}, allow_nan=False,
+        print(json.dumps({"digest": row["digest"], "scores": scores, "tokens": tokens,
+                          "ms": elapsed}, allow_nan=False,
                          separators=(",", ":")), flush=True)
         print(json.dumps({"case": i, "pairs": len(scores), "tokens": tokens, "ms": elapsed}),
               file=sys.stderr, flush=True)
