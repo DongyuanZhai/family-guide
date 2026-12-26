@@ -30,6 +30,10 @@ The model also pushed two earlier examples out of the top 12, including the proj
 3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. A full title match takes priority. If the vector files are missing, damaged or stale, keyword retrieval still works.
 4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The source list shows retrieved candidates. Check the original text before relying on an answer.
 
+## Do 785 entries need a vector database?
+
+I measured the local scan against SQLite using the same 120 synthetic questions. Both were close to 0.2 ms per warm vector lookup on my machine. One near-tie changed the last neighbor until I fetched a few extra candidates and rescored them locally. The app keeps the in-memory scan by default. [Experiment, failure case and optional Vectorize backend](docs/vector-store.md).
+
 ## Try retrieval locally
 
 With Node.js 22 or newer, run these commands from a clone. The first two work offline with the included book and indexes. No npm install, family access code or API key is needed.
@@ -81,6 +85,8 @@ ACCESS_CODE="替换为自己的访问口令"
 默认开启混合检索。中文向量模型和两份索引随项目部署，服务器在本地计算向量。无需新密钥、向量数据库或手机端模型下载。模型只处理汉字，英文、数字和缩写由 BM25 匹配。需要切回纯关键词检索时，将 `RETRIEVAL_MODE` 设为 `bm25` 并重新部署。
 
 成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。网页的口令、参考条目和流式回答用法不变。
+
+默认在内存里检索向量。需要云索引时可按[向量库对比与部署说明](docs/vector-store.md)配置。线上请求的 `X-Vector-Backend` 会显示实际使用的后端。云索引版本不匹配或查询失败时，应用会保留本地混合检索。
 
 ### 维护和使用范围
 
