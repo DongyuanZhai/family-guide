@@ -1,6 +1,6 @@
 # How wording changes retrieval
 
-[Family Guide](../README.md) · [Interactive example](https://dongyuanzhai.github.io/#retrieval) · [Reproduction script](check-retrieval.mjs)
+[Family Guide](../README.md) · [Comparison table](../README.md#how-one-word-changes-the-ranking) · [Reproduction script](check-retrieval.mjs)
 
 How much does a user's phrasing matter when looking up the same entry? The script tests ten everyday topics using two Chinese questions per topic. One question uses terms from the book. The other describes a situation in everyday language. Each pair has one preselected target entry.
 
