@@ -34,6 +34,10 @@ The model also pushed two earlier examples out of the top 12, including the proj
 
 I measured the local scan against SQLite using the same 120 synthetic questions. Both were close to 0.2 ms per warm vector lookup on my machine. One near-tie changed the last neighbor until I fetched a few extra candidates and rescored them locally. The app keeps the in-memory scan by default. [Experiment, failure case and optional Vectorize backend](docs/vector-store.md).
 
+## Does the answer cite the right passage?
+
+In [36 simulated conversations](docs/evaluation.md), adding one turn of history brought follow-up retrieval from **2/10** to **10/10** in the top 12. On a topic change, history sometimes buried the new question. A small local model also missed citations even when retrieval succeeded. The [citation audit](eval/answers.mjs) separates these failures and replays checks on 132 responses without an API key.
+
 ## Try retrieval locally
 
 With Node.js 22 or newer, run these commands from a clone. The first two work offline with the included book and indexes. No npm install, family access code or API key is needed.
@@ -87,6 +91,10 @@ ACCESS_CODE="替换为自己的访问口令"
 成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。网页的口令、参考条目和流式回答用法不变。
 
 默认在内存里检索向量。需要云索引时可按[向量库对比与部署说明](docs/vector-store.md)配置。线上请求的 `X-Vector-Backend` 会显示实际使用的后端。云索引版本不匹配或查询失败时，应用会保留本地混合检索。
+
+### 离线评测
+
+在仓库根目录运行 `node eval/dialogues.mjs`，查看追问、换话题、多条原文和书外问题。运行 `node eval/answers.mjs` 回放引用检查，或用 `node eval/benchmark.mjs` 对比检索耗时。这些命令不调用线上模型。书更新后需提供原快照，详见[实验设计与限制](docs/evaluation.md)。
 
 ### 维护和使用范围
 
