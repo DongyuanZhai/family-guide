@@ -21,7 +21,7 @@ On **20 held-out conversational questions**, the intended entry reached the top 
 
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
 2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches use the last user question to retain context.
-3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. If the vector files are missing, damaged or stale, keyword retrieval still works.
+3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. A full title match takes priority. If the vector files are missing, damaged or stale, keyword retrieval still works.
 4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The source list shows retrieved candidates. Check the original text before relying on an answer.
 
 ## Try retrieval locally

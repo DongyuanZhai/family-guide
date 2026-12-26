@@ -70,6 +70,11 @@ test("fusion combines shared IDs once, admits dense-only hits, caps and breaks t
   assert.deepEqual(fuse(a, b), hits);
   assert.deepEqual(fuse(a, []), a.slice(0, 12));
   assert.deepEqual(fuse([], b), b);
+  const exact = { id: "exact", title: "原书中的完整标题" };
+  const similar = { id: "related", title: "相似标题" };
+  const titles = [exact, similar];
+  assert.equal(fuse(titles, [similar], "完整标题")[0], similar);
+  assert.deepEqual(fuse(titles, [similar], "  原书中的完整标题  "), titles);
 });
 
 test("stale rows, malformed assets and an unavailable model fail closed to BM25", async () => {
