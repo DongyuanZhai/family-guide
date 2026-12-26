@@ -9,8 +9,9 @@
 //   MODEL             可选，默认 deepseek-chat
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
 //   RETRIEVAL_MODE   可选，设为 bm25 可关闭向量检索
+//   RERANKER         可选，绑定 Workers AI 为 AI 并设为 bge 才启用额外的模型调用
 import { loadStore } from "../../lib/store.mjs";
-import { retrieve } from "../../lib/retrieval.mjs";
+import { rankedSearch } from "../../lib/rerank.mjs";
 
 // ---------- 回答规则（改编自作者的 SKILL.md，给长辈看的版本） ----------
 
@@ -95,7 +96,7 @@ export async function onRequestPost({ request, env }) {
     (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string"
   );
   const lastUser = history.findLast(m => m?.role === "user" && typeof m.content === "string")?.content.slice(0, 500) || "";
-  const { hits, mode } = retrieve(store, question + " " + lastUser);
+  const { hits, mode, reranker, reason } = await rankedSearch(store, question, lastUser, env);
 
   const context = hits.length
     ? hits.map(formatEntry).join("\n\n")
@@ -145,6 +146,8 @@ export async function onRequestPost({ request, env }) {
       "X-Book-Version": `${store.meta.commit} ${store.meta.builtAt}`,
       "X-Retrieval-Mode": mode,
       ...(mode === "bm25" && { "X-Retrieval-Fallback": store.fallback || "no-vector" }),
+      "X-Reranker": reranker,
+      ...(reason && { "X-Reranker-Fallback": reason }),
     },
   });
 }
