@@ -14,7 +14,7 @@ async function run() {
   if (values.usage) {
     const rows = await readLog(values.usage);
     const total = rows.reduce((sum, row) => sum + flashCost(row), 0);
-    console.log(JSON.stringify({ requests: rows.length, estimatedFlashUSD: total, rateDate: "2026-12-26" }));
+    console.log(JSON.stringify({ requests: rows.length, estimatedFlashUSD: Number(total.toFixed(9)), rateDate: "2026-12-26" }));
     return;
   }
   const { store, commit } = await loadSnapshot(values.snapshot ? "--snapshot" : values.book);

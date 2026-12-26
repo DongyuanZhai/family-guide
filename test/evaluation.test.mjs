@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { composeMessages } from "../lib/messages.mjs";
-import { answerMetrics, checkAnswers, extract } from "../eval/answer-checks.mjs";
+import { answerMetrics, answerTimings, checkAnswers, extract } from "../eval/answer-checks.mjs";
 import { bgeCost, distribution, flashCost } from "../eval/cost.mjs";
-import { promptFor, retrievalMetrics } from "../eval/scenarios.mjs";
+import { methods, promptFor, promptSources, recordedSample, retrievalMetrics } from "../eval/scenarios.mjs";
+import { readPairs } from "../eval/snapshot.mjs";
+import { readLog } from "../eval/replay.mjs";
 
 const entries = new Map(["1-1", "1-2", "1-3"].map((id, index) => [id, {
   id, sec: 1, num: index + 1, title: "测试", human: "测试摘要",
@@ -41,6 +43,15 @@ test("a cited ID must be among the retrieved entries to count toward multi-sourc
   assert.equal("answer" in audit[0], false);
   assert.deepEqual(checkAnswers(entries, rows, audit, true), checks);
   assert.equal(answerMetrics(checks).find(c => c.group === "outside").citesAllTargets, null);
+  assert.deepEqual(answerTimings(checks), []);
+});
+
+test("timings are optional and measured independently of ranking", () => {
+  const stats = { input: 100, output: 50, firstMs: 7, totalMs: 40, limited: false };
+  const checked = checkAnswers(entries, rows, valid.map(answer => ({ ...answer, stats })));
+  assert.equal(answerTimings(checked)[0].medianFirstMs, 7);
+  assert.throws(() => checkAnswers(entries, rows, [{ ...valid[0], stats }, valid[1]]), /all answers/);
+  assert.throws(() => checkAnswers(entries, rows, [{ ...valid[0], stats: { ...stats, firstMs: 60 } }, valid[1]]));
 });
 
 test("incomplete, duplicated, mismatched and malformed answer logs cannot be scored", () => {
@@ -58,6 +69,24 @@ test("outside prompts have no target, and a partial multi-source match is not a 
   const metrics = retrievalMetrics(cases);
   assert.equal(metrics.find(m => m.group === "outside").all12, undefined);
   assert.equal(metrics.find(m => m.group === "multi").all12, 0);
+});
+
+test("context reduction uses the first three without changing the full retrieval trace", () => {
+  const row = { results: { hybrid: ["a", "c", "d", "b"], bge: ["b", "c", "a", "d"] } };
+  assert.deepEqual(promptSources(row, "hybrid3"), ["a", "c", "d"]);
+  assert.deepEqual(promptSources(row, "bge3"), ["b", "c", "a"]);
+  assert.equal(promptSources(row, "hybrid").length, 4);
+  assert.equal(promptSources(row, "bge").length, 4);
+});
+
+test("the published audit accounts for 33 complete four-way comparisons without any answer text", async () => {
+  const groups = await readPairs("dialogues.json");
+  const list = Object.entries(groups).flatMap(([group, cases]) => cases.map((_, i) => ({ id: group + "-" + (i + 1) })));
+  const subset = recordedSample(list);
+  const records = await readLog(new URL("../eval/answer-audit.jsonl", import.meta.url));
+  assert.deepEqual(records.map(r => r.key), subset.flatMap(row => methods.map(m => m + "/" + row.id)));
+  assert.ok(records.every(r => !("answer" in r) && !("messages" in r)));
+  assert.throws(() => recordedSample(list.slice(0, 35)));
 });
 
 test("cost requires provider token counts and a rate period, with no inferred cache split", () => {

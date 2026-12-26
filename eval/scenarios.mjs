@@ -6,7 +6,17 @@ import { readLog, replay, scoringInput } from "./replay.mjs";
 import { loadSnapshot, readPairs } from "./snapshot.mjs";
 
 export const methods = ["bm25", "current", "hybrid", "bge"];
+export const generationMethods = [...methods, "hybrid3", "bge3"];
 export const categories = ["followUp", "switch", "multi", "outside"];
+
+// The local generation run was interrupted. Keep exactly the same questions
+// in each arm, including every completed group. Retrieval still uses all 36.
+export function recordedSample(rows) {
+  const omitted = new Set(["outside-8", "outside-9", "outside-10"]);
+  const sample = rows.filter(row => !omitted.has(row.id));
+  if (sample.length !== 33 || rows.length !== 36) throw new Error("Generation sample changed");
+  return sample;
+}
 
 export async function scenarios({ book, inputs, scores } = {}) {
   const { store, commit } = await loadSnapshot(book);
@@ -67,12 +77,36 @@ export function retrievalMetrics(rows) {
   }));
 }
 
+// Cut only the generation context. Never change the first-stage rank or the label.
+export function promptSources(row, method) {
+  if (method === "hybrid3" || method === "bge3") return row.results[method.slice(0, -1)].slice(0, 3);
+  return row.results[method];
+}
+
 export function promptFor(entries, row, method) {
-  const sources = row.results[method];
+  const sources = promptSources(row, method);
   const history = row.previous ? [{ role: "user", content: row.previous }] : [];
   // Only retrieval varies. Keep the same user history in every generation prompt.
   const messages = composeMessages(sources.map(id => entries.get(id)), row.question, history);
   const key = method + "/" + row.id;
   const digest = createHash("sha256").update(JSON.stringify([key, sources, messages])).digest("hex");
   return { key, digest, messages };
+}
+
+// Count serialized message bytes, not provider tokens. This comparison changes
+// the context budget without requesting new completions.
+export function contextMetrics(entries, rows) {
+  return generationMethods.map(method => {
+    let bytes = 0, answerable = 0, complete = 0;
+    for (const row of rows) {
+      const { messages } = promptFor(entries, row, method);
+      bytes += Buffer.byteLength(JSON.stringify(messages));
+      if (row.targets.length) {
+        answerable++;
+        const selected = promptSources(row, method);
+        if (row.targets.every(target => selected.includes(target))) complete++;
+      }
+    }
+    return { method, n: rows.length, bytes, answerable, complete };
+  });
 }

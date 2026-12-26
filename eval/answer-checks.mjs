@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { methods, promptFor } from "./scenarios.mjs";
+import { generationMethods, promptFor, promptSources } from "./scenarios.mjs";
+import { distribution } from "./cost.mjs";
 
 // Measure only observable citation behavior. A real ID can still accompany a false claim.
 export function extract(answer) {
@@ -34,10 +35,12 @@ export function checkAnswers(entries, rows, data, recorded = false) {
   const checks = data.map(item => {
     const [method, id] = (item.key ?? "").split("/");
     const row = byId.get(id);
-    if (!row || !methods.includes(method) || item.key !== method + "/" + id || seen.has(item.key)) {
+    if (!row || !generationMethods.includes(method) || item.key !== method + "/" + id || seen.has(item.key)) {
       throw new Error("Unknown or duplicate answer key " + item.key);
     }
-    if (!item.model?.trim() || item.model !== data[0].model) throw new Error("Missing or mixed answer models");
+    if (typeof item.model !== "string" || !item.model.trim() || item.model !== data[0].model) {
+      throw new Error("Missing or mixed answer models");
+    }
     if (item.digest !== promptFor(entries, row, method).digest) throw new Error("Stale prompt for " + item.key);
     seen.add(item.key);
     modes.add(method);
@@ -48,7 +51,7 @@ export function checkAnswers(entries, rows, data, recorded = false) {
       const { input, output, firstMs, totalMs, limited } = item.stats;
       audit.stats = { input, output, firstMs, totalMs, limited };
     } else checkFields(audit);
-    const hits = row.results[method];
+    const hits = promptSources(row, method);
     const absent = citations.filter(cid => !hits.includes(cid));
     const covered = row.targets.length > 0 && row.targets.every(cid => hits.includes(cid) && citations.includes(cid));
     return { audit, method, group: row.group, covered, absent };
@@ -73,4 +76,15 @@ export function answerMetrics(checks) {
     }
   }
   return metrics;
+}
+
+export function answerTimings(checks) {
+  if (!checks[0]?.audit.stats) return [];
+  return [...new Set(checks.map(c => c.method))].map(method => {
+    const stats = checks.filter(c => c.method === method).map(c => c.audit.stats);
+    const summarize = field => distribution(stats.map(s => s[field]));
+    const first = summarize("firstMs"), total = summarize("totalMs");
+    return { method, n: stats.length, medianInput: summarize("input").median, medianOutput: summarize("output").median,
+      medianFirstMs: first.median, p95FirstMs: first.p95, medianTotalMs: total.median, p95TotalMs: total.p95 };
+  });
 }
