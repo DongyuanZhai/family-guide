@@ -1,80 +1,60 @@
-# 生活顾问
+# Family Guide · 生活顾问
 
-给家里人用的问答网页。手机上打开，问一句「有人推销保健品，买不买」，它会先去《高性价比人生指南》里查相关条目，再按书里的算账方式回答，每条注明出自第几节第几条。
+I built this app for my parents. They can ask an everyday question in Chinese on a phone, read a short answer and open the relevant section of the original guide.
 
-书的内容来自 [eternity4719/HowToLiveBetter](https://github.com/eternity4719/HowToLiveBetter)（CC BY 4.0），回答规则改编自作者提供的 [life-decision-guide skill](https://github.com/eternity4719/HowToLiveBetter/tree/main/skills/life-decision-guide)。
+[Compare two phrasings](https://dongyuanzhai.github.io/#retrieval) · [Reproduce the retrieval check](docs/retrieval.md) · [中文使用与部署](#中文使用与部署)
 
-## 它是怎么工作的
+## From a question to a source
 
-```
-手机网页  ──问题──▶  Cloudflare 上的小程序  ──关键词检索──▶  entries.json（641 条）
-                            │
-                            └──相关的 12 条 + 回答规则──▶  DeepSeek  ──流式回答──▶  手机
-```
+> 视频会员早就不看了，怎么每个月还从我卡里划钱？  
+> “I stopped watching ages ago. Why does my card still get charged every month?”
 
-- `public/index.html` 是网页本身，大字号，适合长辈。
-- `public/entries.json` 是把书拆好的条目库，由 `scripts/build-entries.mjs` 从原书生成，性价比档位直接沿用原书 `index.html` 里的算法。
-- `functions/api/ask.js` 在 Cloudflare 上运行：检索条目，拼上规则，调用 DeepSeek，把回答转给网页。密钥只存在这里。
-- `.github/workflows/update-book.yml` 每周一自动拉一次最新的书并重新生成条目库。
+In the [December 2026 retrieval check](docs/retrieval.md), the top match for this example was **Section 5, entry 1**, about turning off unused subscriptions. The question never says “automatic renewal.” You can try the retrieval check without an API key or access to my family's deployment.
 
-## 部署（一次性，大约 20 分钟）
+1. **Build the knowledge base.** A [Node.js script](scripts/build-entries.mjs) parses the book's Markdown into entries with section numbers, explanations, sources and evidence labels. [GitHub Actions](.github/workflows/update-book.yml) refreshes the data weekly.
+2. **Retrieve the context.** A [Cloudflare Pages Function](functions/api/ask.js) splits Chinese text into overlapping pairs of characters and scores seven fields with BM25. It caches the index within a running instance and includes the previous question when searching for a follow-up.
+3. **Generate and check.** The function sends up to 12 matches to DeepSeek and streams the answer to the [mobile page](public/index.html). Readers can expand the source list and check the book. The list shows retrieved candidates. It does not verify every claim in the answer.
 
-### 1. 拿一个 DeepSeek 密钥
+### Where retrieval falls short
 
-去 platform.deepseek.com 注册，充值 10 元就够用很久（一次问答大约几分钱）。在 API keys 页面新建一个密钥，复制保存。
+In a small development set, the target entry appeared in the first three results for **10 of 10 direct questions** and **4 of 10 conversational rewrites**. A single change from “time” to “project duration” brought one target from outside the top 12 to first place. These figures measure ranking on synthetic examples only. [See all 10 pairs and limitations](docs/retrieval.md).
 
-### 2. 把这个项目推到 GitHub
+## 中文使用与部署
 
-```bash
+这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答下方能展开本次检索到的条目，点开章节链接就能回到原书核对。家庭服务需要口令，公开示例只使用虚构问题。
+
+### 在本地运行
+
+安装 Git 和当前受支持的 Node.js LTS 版本。仓库已包含条目库，第一次运行不用重新生成。
+
+```sh
+git clone https://github.com/DongyuanZhai/family-guide.git
 cd family-guide
-node scripts/build-entries.mjs        # 生成最新的 entries.json
-git init
-git add .
-git commit -m "Add family life guide"
-gh repo create family-guide --private --source=. --push
 ```
 
-### 3. 在 Cloudflare 上部署
+只看检索效果可以直接运行 `node docs/check-retrieval.mjs --snapshot`。它只下载固定版本的公开条目库，不调用模型。
 
-1. 注册 cloudflare.com（免费）。
-2. 左侧 **Workers & Pages** → **Create** → **Pages** → **Connect to Git**，选 `family-guide` 仓库。
-3. Build settings：Framework preset 选 **None**，Build command 留空，Build output directory 填 `public`。
-4. 点 **Save and Deploy**。
-5. 部署完成后进入项目的 **Settings** → **Variables and Secrets**，添加两个 Secret：
-   - `DEEPSEEK_API_KEY`：第 1 步的密钥
-   - `ACCESS_CODE`：自己定一个口令，比如 `mama2026`，家人第一次打开时要输
-6. 回到 **Deployments**，点最新一次部署右边的 **Retry deployment**，让环境变量生效。
+要体验完整问答，请在项目根目录创建 `.dev.vars`，填入你自己的 [DeepSeek API 密钥](https://platform.deepseek.com/) 和单独设置的访问口令。
 
-网址是 `https://family-guide-xxx.pages.dev`。想要好记的地址，可以在 Cloudflare 里绑一个自己的域名。
-
-### 4. 给爸妈
-
-把网址发给他们，让他们用手机浏览器打开，输入口令。然后
-
-- iPhone：Safari 底部分享按钮 → **添加到主屏幕**
-- 安卓：浏览器菜单 → **添加到桌面**
-
-以后就像一个 App 一样点开用。
-
-## 日常维护
-
-- 书更新了不用管，每周一自动同步。想立刻更新，去仓库的 **Actions** 页面手动运行一次 **Update book entries**。
-- DeepSeek 余额在 platform.deepseek.com 看，快用完了充一下。
-- 换口令：改 Cloudflare 里的 `ACCESS_CODE`，重新部署，家人下次打开重新输一次。
-- 想换别的模型，改环境变量 `MODEL` 和 `UPSTREAM_URL`，只要是兼容 OpenAI 接口格式的都行（通义、Kimi、智谱等）。
-
-## 本地测试
-
-```bash
-node scripts/build-entries.mjs
-npm install -g wrangler
-echo 'DEEPSEEK_API_KEY=你的密钥' > .dev.vars
-echo 'ACCESS_CODE=1234' >> .dev.vars
-wrangler pages dev public
+```dotenv
+DEEPSEEK_API_KEY="替换为自己的 API 密钥"
+ACCESS_CODE="替换为自己的访问口令"
 ```
 
-打开 http://localhost:8788 。
+`.dev.vars` 已列入 [忽略清单](.gitignore)，请勿提交。运行 `npx wrangler pages dev public`，打开终端给出的本地网址，输入口令后提问。完整问答会使用你的模型额度。详见 [Cloudflare 本地开发说明](https://developers.cloudflare.com/pages/functions/local-development/)。
 
-## 边界
+### 部署自己的家庭版本
 
-这个工具只转述书里的内容，书的观点是作者的。它不替代医生、律师和会计。急症先打 120。
+1. 将项目复制到你自己的 GitHub 仓库。在 [Cloudflare Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/) 中导入该仓库，选择主分支。静态文件目录填写 `public`，无需前端构建步骤。
+2. 在项目的 [Variables and Secrets](https://developers.cloudflare.com/pages/functions/bindings/#secrets) 中将 `DEEPSEEK_API_KEY` 和 `ACCESS_CODE` 设为 Secret，保存并重新部署。可选变量 `MODEL` 和 `UPSTREAM_URL` 用于更换兼容的模型和接口。
+3. 用手机打开分配的网址，输入口令。可以从 Safari 的分享菜单或安卓浏览器的菜单添加到主屏幕。更换口令后请重新部署，家人下次提问时需重新输入口令。
+
+### 维护和使用范围
+
+- [更新任务](.github/workflows/update-book.yml)计划在北京时间每周一凌晨运行。检查自己的仓库是否启用了工作流并允许写回数据。也可以在 Actions 里手动运行 **Update book entries**。
+- 在本地运行 `node scripts/build-entries.mjs` 会拉取原书并重建 `public/entries.json`。已有原书仓库时，可运行 `node scripts/build-entries.mjs /path/to/HowToLiveBetter`。
+- 模型会收到当前问题、部分对话历史和检索内容。请勿输入敏感个人信息。引用可能有误，重要事项请核对原文并咨询相关专业人士。
+
+## Sources · 内容来源
+
+The book and its evidence labels come from [eternity4719/HowToLiveBetter](https://github.com/eternity4719/HowToLiveBetter) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The answer instructions adapt the author's [life-decision-guide](https://github.com/eternity4719/HowToLiveBetter/tree/main/skills/life-decision-guide) for older readers. This project converts the book into searchable records and adds the retrieval, mobile interface and streaming integration.
