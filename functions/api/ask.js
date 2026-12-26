@@ -6,7 +6,7 @@
 // 环境变量（在 Cloudflare Pages 的 Settings -> Variables and Secrets 里设置）：
 //   DEEPSEEK_API_KEY  必填，DeepSeek 的密钥
 //   ACCESS_CODE       必填，家人打开网页时要输的口令，防止别人用你的额度
-//   MODEL             可选，默认 deepseek-chat
+//   MODEL             可选，DeepSeek 官方接口默认 deepseek-flash（关闭思考模式）
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
 
 const TOP_K = 12;
@@ -159,14 +159,18 @@ export async function onRequestPost({ request, env }) {
     },
   ];
 
-  const upstream = await fetch(env.UPSTREAM_URL || "https://api.deepseek.com/chat/completions", {
+  const endpoint = env.UPSTREAM_URL || "https://api.deepseek.com/chat/completions";
+  // 只调整官方接口的默认值。显式选定的模型和第三方兼容接口保留原来的参数。
+  const useFlash = !env.MODEL && /^https:\/\/api\.deepseek\.com\/(?:v1\/)?chat\/completions\/?$/.test(endpoint);
+  const upstream = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
     },
     body: JSON.stringify({
-      model: env.MODEL || "deepseek-chat",
+      model: env.MODEL || (useFlash ? "deepseek-flash" : "deepseek-chat"),
+      ...(useFlash && { thinking: { type: "disabled" } }),
       messages,
       stream: true,
       temperature: 0.3,
