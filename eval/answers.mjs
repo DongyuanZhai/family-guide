@@ -32,6 +32,14 @@ async function run() {
   console.log("Book", commit, "·", model, "·", values.answers ? "fresh answers" : "replayed citation audit");
   if (paired) console.log("Matched subset of 33/36 questions. The last three outside cases are excluded.");
   console.table(metrics);
+  const withoutId = checks.filter(c => !c.audit.citations.length);
+  const withMatch = checks.filter(c => c.audit.citations.length > c.absent.length);
+  const missing = checks.filter(c => c.absent.length);
+  console.log("Responses with a retrieved ID", withMatch.length, "of", checks.length);
+  console.log("Responses with no recognized ID", withoutId.length, "including",
+    withoutId.filter(c => c.audit.abstains).length, "that open with the abstention phrase");
+  console.log("Responses citing an unseen ID", missing.length);
+  for (const c of missing) console.log("  ", c.audit.key, c.absent.join(", "));
   if (timings.length) {
     console.log("Recorded generation times after retrieval and model loading, including prompt encoding");
     console.table(timings);

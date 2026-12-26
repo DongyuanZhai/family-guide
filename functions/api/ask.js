@@ -73,11 +73,12 @@ export async function onRequestPost({ request, env }) {
     return json({ error: `模型接口返回 ${upstream.status}`, detail: detail.slice(0, 300) }, 502);
   }
 
-  // 把查到的条目列表放在响应头里，网页上可以展示「本次参考了哪些条目」
+  // 使用检索时的书版本，避免更新后相同编号指向另一条内容。
+  const revision = /^[a-f0-9]{7,40}$/.test(store.meta.commit) ? store.meta.commit : null;
   const sources = hits.map((e) => ({
     label: `第 ${e.sec} 节第 ${e.num} 条`,
     title: e.title,
-    url: `https://github.com/eternity4719/HowToLiveBetter/blob/main/${e.file}`,
+    url: revision ? `https://github.com/eternity4719/HowToLiveBetter/blob/${revision}/${e.file}` : null,
   }));
 
   return new Response(upstream.body, {

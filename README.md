@@ -28,7 +28,7 @@ The model also pushed two earlier examples out of the top 12, including the proj
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
 2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches use the last user question to retain context.
 3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. A full title match takes priority. If the vector files are missing, damaged or stale, keyword retrieval still works.
-4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The source list shows retrieved candidates. Check the original text before relying on an answer.
+4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). Tap a cited entry to read the passage. Other search results stay folded.
 
 ## Do 785 entries need a vector database?
 
@@ -37,6 +37,8 @@ I measured the local scan against SQLite using the same 120 synthetic questions.
 ## Does the answer cite the right passage?
 
 In [36 simulated conversations](docs/evaluation.md), adding one turn of history brought follow-up retrieval from **2/10** to **10/10** in the top 12. On a topic change, history sometimes buried the new question. A small local model also missed citations even when retrieval succeeded. The [citation audit](eval/answers.mjs) separates these failures and replays checks on 132 responses without an API key.
+
+One response cited entry **23-17** even though the model never received it. The app now [flags missing references](docs/citations.md) and lets readers compare an answer with the same edition of the book. A matching number alone cannot verify the advice.
 
 ## Try retrieval locally
 
@@ -88,9 +90,13 @@ ACCESS_CODE="替换为自己的访问口令"
 
 默认开启混合检索。中文向量模型和两份索引随项目部署，服务器在本地计算向量。无需新密钥、向量数据库或手机端模型下载。模型只处理汉字，英文、数字和缩写由 BM25 匹配。需要切回纯关键词检索时，将 `RETRIEVAL_MODE` 设为 `bm25` 并重新部署。
 
-成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。网页的口令、参考条目和流式回答用法不变。
+成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。
 
 默认在内存里检索向量。需要云索引时可按[向量库对比与部署说明](docs/vector-store.md)配置。线上请求的 `X-Vector-Backend` 会显示实际使用的后端。云索引版本不匹配或查询失败时，应用会保留本地混合检索。
+
+### 核对回答
+
+点开回答下方的条目，可以查看同一版书里的原文、证据等级和备注。其余候选收在「其他检索结果」里。如果回答提到的编号不在这轮检索结果中，页面会单独提醒。编号对得上，仍要看看原文是否支持这条建议。[查看两种手机界面](docs/citations.md)。
 
 ### 离线评测
 

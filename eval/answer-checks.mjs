@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { generationMethods, promptFor, promptSources } from "./scenarios.mjs";
 import { distribution } from "./cost.mjs";
+import { citationIds } from "../public/sources.mjs";
 
 // Measure only observable citation behavior. A real ID can still accompany a false claim.
 export function extract(answer) {
   if (typeof answer !== "string" || !answer.trim()) throw new Error("Expected nonempty answer text");
   const text = answer.normalize("NFKC").trim();
-  const matches = text.matchAll(/第\s*(\d+)\s*节\s*第\s*(\d+)\s*条/gu);
-  const citations = [...new Set(Array.from(matches, m => Number(m[1]) + "-" + Number(m[2])))];
+  const citations = citationIds(text);
   const abstains = /^[\s#>*_「“"']*书里没有写这个(?:[\s。.,，!！;；:：」”"'*]|$)/u.test(text);
   return { citations, abstains, answerHash: createHash("sha256").update(answer).digest("hex") };
 }
