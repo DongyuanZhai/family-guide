@@ -3,9 +3,24 @@ import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { buildIndex, packIndex, BM25_VERSION } from "../lib/bm25.mjs";
 import { encodeEntries, VECTOR_VERSION } from "../lib/embeddings.mjs";
-import { checkedModel, packAsset, sha256 } from "../lib/assets.mjs";
+import { checkedModel, packAsset, sha256, unpackAsset } from "../lib/assets.mjs";
 
 const asset = name => new URL("../public/" + name, import.meta.url);
+
+// The full offline rebuild remains a separate check. A repeated refresh only
+// needs to verify the deployed identities and payloads before reusing them.
+export async function indexesCurrent(book, read = name => readFile(asset(name))) {
+  await checkedModel(await read("zh-model.bin"));
+  const hash = await sha256(book);
+  try {
+    await unpackAsset(await read("bm25.bin"), BM25_VERSION, hash);
+    await unpackAsset(await read("entry-vectors.bin"), VECTOR_VERSION, hash);
+    return true;
+  } catch (error) {
+    if (error.code && error.code !== "ENOENT") throw error;
+    return false;
+  }
+}
 
 export async function buildAssets(book, modelBytes) {
   const { entries } = JSON.parse(new TextDecoder().decode(book));
