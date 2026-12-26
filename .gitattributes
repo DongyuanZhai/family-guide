@@ -1,2 +1,3 @@
 public/*.bin binary
 public/entries.json -text
+public/lab/cases.js linguist-generated=true
