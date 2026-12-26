@@ -1,4 +1,4 @@
-# 每周一自动去拉最新的书，重新生成 entries.json。有变化就提交，Cloudflare 会自动重新部署。
+# 每周一自动去拉最新的书，同步生成条目和两份检索索引。有变化就提交，Cloudflare 会自动重新部署。
 name: Update book entries
 
 on:
@@ -18,14 +18,15 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/build-entries.mjs
+      - run: node --test
       - name: Commit if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet public/entries.json; then
+          git add public/entries.json public/bm25.bin public/entry-vectors.bin
+          if git diff --cached --quiet; then
             echo "书没有更新"
           else
-            git add public/entries.json
             git commit -m "Update book entries $(date -u +%Y-%m-%d)"
             git push
           fi

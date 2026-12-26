@@ -4,8 +4,9 @@
 //   node scripts/build-entries.mjs            # 自动浅克隆最新的书到临时目录
 //   node scripts/build-entries.mjs /path/to/HowToLiveBetter   # 用本地已有的仓库
 //
-// 不依赖任何 npm 包，Node 18 以上即可。
+// 不依赖任何 npm 包，Node 22 以上即可。
 
+import { buildFiles } from "./build-index.mjs";
 import { execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -107,5 +108,7 @@ for (const file of readdirSync(join(root, "book")).filter((f) => f.endsWith(".md
 // 5. 记录这份数据是哪个版本的书
 const commit = execSync("git rev-parse --short HEAD", { cwd: root }).toString().trim();
 const built = { commit, builtAt: new Date().toISOString().slice(0, 10), count: entries.length, entries };
-writeFileSync(OUT, JSON.stringify(built));
+const book = Buffer.from(JSON.stringify(built));
+await buildFiles(book);
+writeFileSync(OUT, book);
 console.log(`写入 ${OUT}：${entries.length} 条，书的版本 ${commit}`);

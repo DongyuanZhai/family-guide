@@ -1,6 +1,6 @@
 // Cloudflare Pages Function：POST /api/ask
 //
-// 收到问题 -> 在 entries.json 里按关键词找出最相关的条目 -> 连同回答规则一起发给大模型 -> 把模型的流式回答原样转给网页。
+// 收到问题 -> 用 BM25 和本地中文向量检索 -> 连同回答规则一起发给大模型 -> 把模型的流式回答原样转给网页。
 // 大模型的密钥只存在 Cloudflare 的环境变量里，网页上拿不到。
 //
 // 环境变量（在 Cloudflare Pages 的 Settings -> Variables and Secrets 里设置）：
@@ -8,61 +8,9 @@
 //   ACCESS_CODE       必填，家人打开网页时要输的口令，防止别人用你的额度
 //   MODEL             可选，默认 deepseek-chat
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
-
-const TOP_K = 12;
-
-// ---------- 检索：字符二元组 + BM25 ----------
-// 中文没有空格分词，把每两个相邻汉字当一个词（"养老金" -> "养老","老金"），足够应付关键词匹配。
-
-function tokenize(s) {
-  const out = [];
-  for (const run of s.toLowerCase().match(/[一-鿿]+|[a-z0-9]+/g) || []) {
-    if (/^[a-z0-9]/.test(run)) out.push(run);
-    else if (run.length === 1) out.push(run);
-    else for (let i = 0; i < run.length - 1; i++) out.push(run.slice(i, i + 2));
-  }
-  return out;
-}
-
-let INDEX = null; // 每个 worker 实例只建一次
-
-function buildIndex(entries) {
-  const FIELDS = [
-    ["title", 3], ["secTitle", 2], ["secHint", 1.5], ["human", 2], ["gain", 1], ["note", 1], ["cost", 0.5],
-  ];
-  const docs = entries.map((e) => {
-    const tf = new Map();
-    let len = 0;
-    for (const [f, w] of FIELDS) {
-      for (const t of tokenize(e[f] || "")) {
-        tf.set(t, (tf.get(t) || 0) + w);
-        len += w;
-      }
-    }
-    return { tf, len };
-  });
-  const df = new Map();
-  for (const d of docs) for (const t of d.tf.keys()) df.set(t, (df.get(t) || 0) + 1);
-  const avgLen = docs.reduce((s, d) => s + d.len, 0) / docs.length;
-  return { docs, df, avgLen, N: docs.length };
-}
-
-function search(index, entries, query, k) {
-  const k1 = 1.2, b = 0.75;
-  const q = [...new Set(tokenize(query))];
-  const scores = index.docs.map((d, i) => {
-    let s = 0;
-    for (const t of q) {
-      const f = d.tf.get(t);
-      if (!f) continue;
-      const n = index.df.get(t);
-      const idf = Math.log(1 + (index.N - n + 0.5) / (n + 0.5));
-      s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * d.len / index.avgLen));
-    }
-    return [s, i];
-  });
-  return scores.filter(([s]) => s > 0).sort((a, b2) => b2[0] - a[0]).slice(0, k).map(([, i]) => entries[i]);
-}
+//   RETRIEVAL_MODE   可选，设为 bm25 可关闭向量检索
+import { loadStore } from "../../lib/store.mjs";
+import { retrieve } from "../../lib/retrieval.mjs";
 
 // ---------- 回答规则（改编自作者的 SKILL.md，给长辈看的版本） ----------
 
@@ -123,28 +71,31 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return json({ error: "请求格式不对" }, 400);
   }
-  const { question, history = [], code } = body;
+  const { question, history = [], code } = body || {};
 
   if (!env.ACCESS_CODE || code !== env.ACCESS_CODE) {
     return json({ error: "口令不对" }, 401);
   }
-  if (!question || typeof question !== "string" || question.length > 500) {
-    return json({ error: "问题为空或太长" }, 400);
+  if (typeof question !== "string" || !question.trim() || question.length > 500 || !Array.isArray(history)) {
+    return json({ error: "问题为空、太长或格式不对" }, 400);
   }
   if (!env.DEEPSEEK_API_KEY) {
     return json({ error: "服务器还没配置 DEEPSEEK_API_KEY" }, 500);
   }
 
-  // 读条目库。同一个实例里只读一次。
-  if (!INDEX) {
-    const res = await env.ASSETS.fetch(new URL("/entries.json", request.url));
-    const data = await res.json();
-    INDEX = { entries: data.entries, index: buildIndex(data.entries), meta: { commit: data.commit, builtAt: data.builtAt } };
+  let store;
+  try {
+    store = await loadStore(env, request.url);
+  } catch {
+    return json({ error: "条目库暂时不可用，请稍后重试" }, 503);
   }
 
-  // 用当前问题加上一句上一轮的问题来检索，追问时不至于丢上下文
-  const lastUser = [...history].reverse().find((m) => m.role === "user")?.content || "";
-  const hits = search(INDEX.index, INDEX.entries, `${question} ${lastUser}`, TOP_K);
+  // 两路检索都保留上一轮提问。历史回答只参与生成。
+  const recent = history.slice(-6).filter(m =>
+    (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string"
+  );
+  const lastUser = history.findLast(m => m?.role === "user" && typeof m.content === "string")?.content.slice(0, 500) || "";
+  const { hits, mode } = retrieve(store, question + " " + lastUser);
 
   const context = hits.length
     ? hits.map(formatEntry).join("\n\n")
@@ -152,7 +103,7 @@ export async function onRequestPost({ request, env }) {
 
   const messages = [
     { role: "system", content: SYSTEM_PROMPT },
-    ...history.slice(-6).filter((m) => m.role === "user" || m.role === "assistant"),
+    ...recent.map(({ role, content }) => ({ role, content })),
     {
       role: "user",
       content: `## 查到的条目\n\n${context}\n\n## 问题\n\n${question}`,
@@ -191,7 +142,9 @@ export async function onRequestPost({ request, env }) {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache",
       "X-Sources": encodeURIComponent(JSON.stringify(sources)),
-      "X-Book-Version": `${INDEX.meta.commit} ${INDEX.meta.builtAt}`,
+      "X-Book-Version": `${store.meta.commit} ${store.meta.builtAt}`,
+      "X-Retrieval-Mode": mode,
+      ...(mode === "bm25" && { "X-Retrieval-Fallback": store.fallback || "no-vector" }),
     },
   });
 }
