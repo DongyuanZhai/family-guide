@@ -10,6 +10,7 @@
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
 //   RETRIEVAL_MODE   可选，设为 bm25 可关闭向量检索
 //   RERANKER         可选，绑定 Workers AI 为 AI 并设为 bge 才启用额外的模型调用
+//   VECTORIZE_NAMESPACE 可选，填入已导入 VECTORS 绑定的当前索引版本，默认使用本地向量
 import { loadStore } from "../../lib/store.mjs";
 import { rankedSearch } from "../../lib/rerank.mjs";
 
@@ -96,7 +97,8 @@ export async function onRequestPost({ request, env }) {
     (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string"
   );
   const lastUser = history.findLast(m => m?.role === "user" && typeof m.content === "string")?.content.slice(0, 500) || "";
-  const { hits, mode, reranker, reason } = await rankedSearch(store, question, lastUser, env);
+  const { hits, mode, reranker, reason, vectorBackend, vectorReason } =
+    await rankedSearch(store, question, lastUser, env);
 
   const context = hits.length
     ? hits.map(formatEntry).join("\n\n")
@@ -145,6 +147,8 @@ export async function onRequestPost({ request, env }) {
       "X-Sources": encodeURIComponent(JSON.stringify(sources)),
       "X-Book-Version": `${store.meta.commit} ${store.meta.builtAt}`,
       "X-Retrieval-Mode": mode,
+      "X-Vector-Backend": mode === "bm25" ? "off" : vectorBackend,
+      ...(vectorReason && { "X-Vector-Fallback": vectorReason }),
       ...(mode === "bm25" && { "X-Retrieval-Fallback": store.fallback || "no-vector" }),
       "X-Reranker": reranker,
       ...(reason && { "X-Reranker-Fallback": reason }),
