@@ -2,7 +2,9 @@
 
 I built this mobile web app for my parents. They can ask an everyday question in Chinese and open the book entries behind the answer. Retrieval runs inside a Cloudflare Pages Function. Only the answer step calls DeepSeek.
 
-[Retrieval results](docs/retrieval.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
+[Explore 156 searches](https://codex-guide-demo.family-guide.pages.dev/lab/?lang=en) · [Mobile walkthrough](docs/demo.md) · [Run locally](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
+
+The demo replays synthetic questions without a login or an API key. Try **Housework** for a ranking improvement and **Deadlines** for a regression. [Build an offline copy](docs/demo.md#build-a-single-offline-file).
 
 ## How one word changes the ranking
 
@@ -24,6 +26,8 @@ I tested a cross-encoder on **30 new Chinese paraphrases** from 13 sections outs
 The model also pushed two earlier examples out of the top 12, including the project estimate above. I kept it optional. [Inspect those failures and replay the experiment](docs/reranking.md) with Node.js and the saved scores.
 
 ## From a question to a source
+
+![The weekly build creates matched indexes. An authenticated question runs through BM25 and local embeddings, rank fusion and up to 12 passages for the answer model.](docs/architecture.svg)
 
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
 2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches use the last user question to retain context.
@@ -51,6 +55,8 @@ node docs/check-retrieval.mjs --snapshot
 The last command downloads the pinned public book snapshot to [reproduce the comparison](docs/retrieval.md#reproduce-the-check). A weekly refresh may change entry IDs in the live book.
 
 ## 中文使用与部署
+
+[查看 156 道检索样例](https://codex-guide-demo.family-guide.pages.dev/lab/) · [手机界面与原文核对](docs/demo.md)。演示页不需要口令，使用固定测试结果，不会读取家庭对话。
 
 这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答下方能展开本次检索到的条目，点开章节链接就能回到原书核对。家庭服务需要口令，公开示例只使用虚构问题。
 
