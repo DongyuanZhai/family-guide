@@ -2,7 +2,7 @@
 
 I built this app for my parents. They can ask an everyday question in Chinese on a phone, read a short answer and open the relevant section of the original guide.
 
-[Compare two phrasings](https://dongyuanzhai.github.io/#retrieval) · [Reproduce the retrieval check](docs/retrieval.md) · [中文使用与部署](#中文使用与部署)
+[Compare two phrasings](#how-one-word-changes-the-ranking) · [Reproduce the retrieval check](docs/retrieval.md#reproduce-the-check) · [中文使用与部署](#中文使用与部署)
 
 ## From a question to a source
 
@@ -15,9 +15,20 @@ In the [December 2026 retrieval check](docs/retrieval.md), the top match for thi
 2. **Retrieve the context.** A [Cloudflare Pages Function](functions/api/ask.js) splits Chinese text into overlapping pairs of characters and scores seven fields with BM25. It caches the index within a running instance and includes the previous question when searching for a follow-up.
 3. **Generate and check.** The function sends up to 12 matches to DeepSeek and streams the answer to the [mobile page](public/index.html). Readers can expand the source list and check the book. The list shows retrieved candidates. It does not verify every claim in the answer.
 
-### Where retrieval falls short
+### How one word changes the ranking
 
-In a small development set, the target entry appeared in the first three results for **10 of 10 direct questions** and **4 of 10 conversational rewrites**. A single change from “time” to “project duration” brought one target from outside the top 12 to first place. These figures measure ranking on synthetic examples only. [See all 10 pairs and limitations](docs/retrieval.md).
+> 我每回都跟老板说三天能做完，结果一周还交不了，下次怎么报**时间**？
+
+The speaker keeps promising three days for a task that takes more than a week. Entry **4-4** explains how to estimate the time a task will take based on similar projects. I changed only the last word of the question and checked where that entry ranked in the December 2026 snapshot.
+
+| Last word | Entries containing the term | Rank of entry 4-4 |
+| --- | ---: | ---: |
+| 时间 (“time”) | 279 of 785 | Outside the top 12 |
+| 工期 (“project duration”) | 2 of 785 | 1st |
+
+BM25 gives the rarer term more weight, and 工期 also appears in the entry title. Only the first 12 matches can reach the model. [See the retrieval details](docs/retrieval.md#a-one-word-change).
+
+Across ten synthetic question pairs, the target appeared in the top three for **10 of 10 direct questions** and **4 of 10 conversational rewrites**. The follow-up wording check above adds no extra cases to these counts. [See all 10 pairs and limitations](docs/retrieval.md).
 
 ## 中文使用与部署
 
