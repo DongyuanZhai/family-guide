@@ -34,6 +34,20 @@
     header #openBook { color: var(--accent); font-weight: 600; }
     header .ver { font-size: 0.75em; color: var(--muted); overflow-wrap: anywhere; }
     header button { font-size: 0.85em; min-height: 44px; background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); padding: 4px 10px; }
+    #clearBox {
+      width: min(380px, 92%); padding: 22px; border: 1px solid var(--border); border-radius: 18px;
+      background: var(--card); color: var(--text);
+    }
+    #clearBox:not([open]) { display: none; }
+    #clearBox::backdrop { background: rgb(12 12 10 / 55%); }
+    #clearBox h2 { margin: 0; font-size: 1.1em; }
+    #clearBox p { margin: 8px 0 20px; font-size: .95em; }
+    #clearBox div { display: flex; gap: 12px; }
+    #clearBox button {
+      flex: 1; min-height: 48px; padding: 6px; border: 1px solid var(--border); border-radius: 10px;
+      background: var(--bg); color: var(--text); font: inherit; cursor: pointer;
+    }
+    #clearBox #confirmClear { background: #aa2b21; color: white; border: 0; }
     @media (max-width: 368px) {
       header { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-inline: 12px; gap: 2px 6px; }
       header > div:first-child { display: contents; }
@@ -81,6 +95,24 @@
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
     .chips button { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; color: var(--text); }
     .welcome { color: var(--muted); font-size: 0.95em; margin: 0 0 14px; }
+    #topic:not([hidden]) {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap;
+      padding: 0 14px; background: var(--card); border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 0.85em;
+    }
+    #topic.fresh { color: var(--accent); font-weight: 600; }
+    #newTopic {
+      min-height: 44px; padding: 0 6px; cursor: pointer; background: none; border: 0;
+      color: var(--accent); font: inherit; font-weight: 600; text-underline-offset: 4px;
+    }
+    #newTopic:disabled { cursor: default; opacity: 0.6; }
+    #newTopic:enabled:is(:hover, :focus-visible) { text-decoration: underline; }
+    #topic:not([hidden]) + form { border-top: 0; padding-top: 0; }
+    .topic-divider {
+      display: flex; align-items: center; gap: 12px; margin: 8px 0 16px;
+      font-size: 0.85em; color: var(--muted);
+    }
+    .topic-divider::before, .topic-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
     form {
       display: flex; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--card);
       padding-bottom: calc(10px + env(safe-area-inset-bottom));
@@ -125,9 +157,18 @@
     </div>
     <div class="actions">
       <button id="openBook" aria-haspopup="dialog">查原文</button>
-      <button id="clearBtn">重新开始</button>
+      <button id="clearBtn" aria-haspopup="dialog">清空对话</button>
     </div>
   </header>
+
+  <dialog id="clearBox" aria-labelledby="clearTitle" aria-describedby="clearNotice">
+    <h2 id="clearTitle">清空当前对话？</h2>
+    <p id="clearNotice">本页的所有问答和未发送的草稿都会清空，无法恢复。</p>
+    <div>
+      <button type="button" id="cancelClear" autofocus>取消</button>
+      <button type="button" id="confirmClear">确认清空</button>
+    </div>
+  </dialog>
 
   <dialog id="lookupBox" aria-label="查原文">
     <div id="lookup" class="lookup"></div>
@@ -153,6 +194,10 @@
     </div>
   </main>
 
+  <div id="topic" hidden>
+    <span id="topicHint" role="status">接着上文回答</span>
+    <button id="newTopic" type="button" aria-describedby="topicHint">换个话题</button>
+  </div>
   <form id="form">
     <textarea id="input" rows="1" aria-label="您的问题" placeholder="输入您的问题" required></textarea>
     <button id="send" type="submit">发送</button>
@@ -167,13 +212,24 @@
     const input = document.getElementById("input");
     const send = document.getElementById("send");
     const gate = document.getElementById("gate");
-    const history = [];
+    const topic = document.getElementById("topic");
+    const newTopic = document.getElementById("newTopic");
+    const topicHint = document.getElementById("topicHint");
+    let history = [], fresh = false;
+    function setFresh(value) {
+      fresh = value;
+      topic.className = fresh ? "fresh" : "";
+      topicHint.textContent = fresh ? "只看这次的问题" : "接着上文回答";
+      newTopic.textContent = fresh ? "取消换题" : "换个话题";
+    }
+    newTopic.onclick = () => setFresh(!fresh);
     let code = "";
     let loginVersion = 0;
     try { code = localStorage.getItem("code") || ""; } catch {}
     const openBook = document.getElementById("openBook");
     const dialog = document.getElementById("lookupBox");
     const citationBox = document.getElementById("citationBox");
+    const clearBox = document.getElementById("clearBox");
     // Source cards work even when the optional inline view cannot load.
     const citedReader = import("./cited-reader.mjs")
       .then(({ createCitedReader }) => createCitedReader(() => ({ code, loginVersion }), rejectCode))
@@ -192,6 +248,7 @@
       // A reader and a chat request can overlap. Recover only the text,
       // never resubmit either request after a new sign-in.
       loginVersion++;
+      if (clearBox.open) clearBox.close();
       if (citationBox.open) citationBox.close();
       if (dialog.open) pendingLookup = reader.draft;
       closeReader();
@@ -227,7 +284,7 @@
         openBook.disabled = false;
       }
     }
-    openBook.onclick = () => openReader(input.value.trim() || lastQuestion);
+    openBook.onclick = () => openReader(input.value.trim() || (fresh ? "" : lastQuestion));
     if (!code) gate.classList.remove("hidden");
     document.getElementById("codeBtn").onclick = () => {
       const v = document.getElementById("codeInput").value.trim();
@@ -247,7 +304,20 @@
         document.getElementById("codeBtn").click();
       }
     });
-    document.getElementById("clearBtn").onclick = () => location.reload();
+    function clearConversation() {
+      input.value = ""; // Do not restore the draft on browsers that retain form state.
+      location.reload();
+    }
+    document.getElementById("clearBtn").onclick = () => {
+      if (typeof clearBox.showModal === "function") clearBox.showModal();
+      else if (confirm("清空当前对话？\n" + document.getElementById("clearNotice").textContent)) clearConversation();
+    };
+    document.getElementById("cancelClear").onclick = () => clearBox.close();
+    document.getElementById("confirmClear").onclick = () => {
+      if (!clearBox.open) return;
+      clearBox.close();
+      clearConversation();
+    };
     document.getElementById("chips").addEventListener("click", (e) => {
       if (e.target.tagName === "BUTTON") { input.value = e.target.textContent; form.requestSubmit(); }
     });
@@ -417,7 +487,16 @@
       input.value = ""; input.style.height = "auto";
       lastQuestion = q;
       const loginAtSend = loginVersion;
-      send.disabled = true;
+      send.disabled = newTopic.disabled = true;
+      // One explicit boundary controls both retrieval and the answer prompt.
+      const context = fresh ? [] : history;
+      let divider;
+      if (fresh) {
+        divider = document.createElement("div");
+        divider.className = "topic-divider";
+        divider.textContent = "新话题";
+        chat.appendChild(divider);
+      }
       add("me", esc(q));
       const ai = add("ai", '<span class="thinking">正在翻书</span>');
 
@@ -435,7 +514,7 @@
           method: "POST",
           signal: request.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: q, history: history.slice(-6), code }),
+          body: JSON.stringify({ question: q, history: context, code }),
         });
         resetTimeout();
         if (!res.ok) {
@@ -457,12 +536,20 @@
           if (follow) chat.scrollTop = chat.scrollHeight;
         });
         if (request.signal.aborted) throw new Error();
-        history.push({ role: "user", content: q }, { role: "assistant", content: text });
+        // Commit at [DONE]. Only the last three complete pairs can be sent.
+        history = [...context.slice(-4), { role: "user", content: q }, { role: "assistant", content: text }];
+        if (topic.hidden) {
+          const follow = nearEnd();
+          topic.hidden = false;
+          if (follow) chat.scrollTop = chat.scrollHeight;
+        }
+        if (fresh) setFresh(false);
 
         const align = followAnswer(ai);
         void showNotes(ai, text, res, ver, align);
         void showSources(ai, text, res, ver, align);
       } catch (err) {
+        divider?.remove();
         ai.className = "msg ai error";
         ai.setAttribute("role", "alert");
         ai.textContent = request.signal.aborted ? "等待回答超时，请重新发送问题。" :
@@ -482,7 +569,7 @@
         chat.scrollTop = chat.scrollHeight;
       } finally {
         clearTimeout(idle);
-        send.disabled = false;
+        send.disabled = newTopic.disabled = false;
       }
     });
   </script>
