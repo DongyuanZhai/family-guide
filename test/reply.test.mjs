@@ -51,10 +51,13 @@ function page(fetchNext, clock = globalThis, loadNotes = async () => ({ answerNo
   nodes.topic.hidden = /id="topic" hidden/.test(html);
   for (const node of Object.values(nodes)) node.classList.remove = node.classList.delete;
   const requests = [], storage = new Map([["code", "demo"]]);
+  const reloads = [], confirmation = { allowed: false, messages: [] };
   const { chat, form, gate, input } = nodes;
   gate.classList.add("hidden");
   runInNewContext(script, {
     createCitedReader, loadNotes,
+    location: { reload: () => reloads.push(input.value) },
+    confirm(message) { confirmation.messages.push(message); return confirmation.allowed; },
     document: { getElementById: id => nodes[id], querySelector: () => null, createElement: element },
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v),
       removeItem: k => storage.delete(k) },
@@ -76,11 +79,66 @@ function page(fetchNext, clock = globalThis, loadNotes = async () => ({ answerNo
     input.value = q;
     return form.submit({ preventDefault() {} });
   }
-  return { ...nodes, submit, requests, storage,
+  return { ...nodes, submit, requests, storage, reloads, confirmation,
     reply: () => chat.children.findLast(n => n.className.startsWith("msg ai")) };
 }
 
 const dividers = app => app.chat.children.filter(n => n.className === "topic-divider" && !n.removed);
+
+test("clearing requires confirmation, preserves the login and does not send a draft", async () => {
+  const app = page(() => stream(ok));
+  await app.submit("工期");
+  const previous = app.reply();
+  app.input.value = "我的草稿";
+  app.newTopic.click();
+  app.clearBtn.click();
+  assert.equal(app.clearBox.open, true);
+  app.cancelClear.click();
+  assert.equal(app.clearBox.open, false);
+  app.confirmClear.click(); // a stale click after dismissal must not clear anything
+  assert.deepEqual(app.reloads, []);
+  assert.equal(app.input.value, "我的草稿");
+  assert.equal(app.reply(), previous);
+  assert.equal(app.newTopic.textContent, "取消换题");
+  app.newTopic.click();
+  await app.submit(app.input.value);
+  assert.equal(app.requests[1].history[0].content, "工期");
+  app.input.value = "另一条草稿";
+  app.clearBtn.click();
+  app.confirmClear.click();
+  app.confirmClear.click();
+  assert.deepEqual(app.reloads, [""]);
+  assert.equal(app.requests.length, 2);
+  assert.equal(app.storage.get("code"), "demo");
+});
+
+test("older browsers also ask before dropping an unsent draft", () => {
+  const app = page();
+  app.clearBox.showModal = undefined;
+  app.input.value = "还没有发送";
+  app.clearBtn.click();
+  assert.match(app.confirmation.messages[0], /清空当前对话/);
+  assert.equal(app.input.value, "还没有发送");
+  assert.deepEqual(app.reloads, []);
+  app.confirmation.allowed = true;
+  app.clearBtn.click();
+  assert.deepEqual(app.reloads, [""]);
+  assert.equal(app.requests.length, 0);
+});
+
+test("if sign-in expires while the clear dialog is open, keep the pending question", async () => {
+  let finish;
+  const app = page(() => new Promise(resolve => { finish = resolve; }));
+  const pending = app.submit("继续问工期");
+  app.clearBtn.click();
+  assert.ok(app.clearBox.open);
+  finish(new Response(null, { status: 401 }));
+  await pending;
+  assert.equal(app.clearBox.open, false);
+  assert.equal(app.gate.classList.has("hidden"), false);
+  assert.equal(app.input.value, "继续问工期");
+  assert.deepEqual(app.reloads, []);
+});
 
 test("a new topic sends no earlier turns, then keeps only its own last three completed pairs", async () => {
   const app = page(() => stream(delta("答" + app.requests.length, "stop") + end));
