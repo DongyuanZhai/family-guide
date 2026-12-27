@@ -1,6 +1,6 @@
 # Family Guide · 生活顾问
 
-I built this mobile app for my parents. They can ask a question in Chinese, check the passages behind an answer or search the book directly with **查原文**. Search runs inside a Cloudflare Pages Function. Only the answer step calls DeepSeek.
+I built this mobile app for my parents. They can ask a question in Chinese, tap a citation to check the original passage or search the book directly with **查原文**. A Cloudflare Pages Function combines BM25 and Chinese embeddings. Only the answer step calls DeepSeek.
 
 [Retrieval results](docs/retrieval.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
 
@@ -14,6 +14,20 @@ The speaker keeps promising three days for a task that takes more than a week. E
 | --- | ---: | ---: | ---: |
 | 时间 (“time”) | 279 of 785 | 22 | 7 |
 | 工期 (“project duration”) | 2 of 785 | 1 | 1 |
+
+[See the same sample reply with each retrieval mode](docs/retrieval.md#when-a-citation-is-missing)
+
+## Check a citation on a phone
+
+Tap a blue number in a finished answer to read the passage. **返回回答** returns to the same citation and keeps the next draft. The screens below use a scripted answer and the real book search. The panel on the right shows the original wording, evidence grade and link to the chapter.
+
+![Left, two references to entry 4-4 in a sample Chinese reply. Right, the same passage open over the conversation.](docs/checking-a-passage.png)
+
+The [page](public/citations.mjs) only links numbers found in that turn’s retrieval results. It flags missing numbers and checks the edition, label, title and chapter URL before displaying a passage. A match tells you **which passage to inspect**. You still need to check whether it supports the claim.
+
+Opening a passage used to fetch the whole book (2,660,204 bytes). The [reader](public/cited-reader.mjs) now asks the site for one entry and shares up to 12 recent passages between the buttons and the source cards. The median response across all 785 entries was **1,247 bytes**. These are uncompressed response bodies from a local check, excluding headers and requests. Network speed and provider costs were not measured.
+
+### Open a book number directly
 
 If you already have the reference, open **查原文** and type `4-4` or paste `第 4 节第 4 条`. The reader opens that entry directly from the book, even when the search indexes are unavailable. It checks the whole input so a question that mentions a number still goes through search.
 
@@ -50,14 +64,16 @@ With Node.js 22 or newer, run these commands in this branch. They work offline w
 node scripts/search.mjs "租房押金怎么退"
 node scripts/search.mjs "4-4"
 node --test
+node docs/check-references.mjs
+node docs/check-passages.mjs
 node docs/check-reader.mjs
 ```
 
-Add `--json` to the last command to inspect both ordered lists for each question. It checks the book fingerprint because weekly refreshes can change entry IDs. Use this revision and its matching indexes to reproduce the table. The [earlier check](docs/retrieval.md#reproduce-the-check) downloads a separate snapshot.
+`check-references` tries seven number formats. `check-passages` runs the page reader against the local handler, checks each response against the book and repeats every read to verify caching. Add `--json` to the last command to inspect both ordered lists for each question. It checks the book fingerprint because weekly refreshes can change entry IDs. Use this revision and its matching indexes to reproduce the table. The [earlier check](docs/retrieval.md#reproduce-the-check) downloads a separate snapshot.
 
 ## 中文使用与部署
 
-这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答下方能展开本次检索到的条目，点开章节链接就能回到原书核对。家庭服务需要口令，公开示例只使用虚构问题。
+这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答结束后，点蓝色编号就能对照书里怎么说。点「返回回答」可以接着看，刚写的草稿也会保留。家庭服务需要口令，上图使用预写的演示回答。
 
 ### 只想查原文
 
@@ -101,7 +117,11 @@ ACCESS_CODE="替换为自己的访问口令"
 
 ### 核对回答
 
-回答下方会分开列出回答提到的条目和其他检索结果。提到的编号未出现在本次检索中时，页面会单独提醒。请展开条目核对原文。若回答中断或两分钟没有进展，页面会保留已输入的新草稿，并把不完整的回答排除在后续对话之外。重新发送问题前，请留意再次调用模型可能产生费用。
+蓝色编号表示这次确实查到了对应条目。请对照原文，判断回答有没有准确转述。回答下方也能展开来源卡。提到的编号未出现在本次检索中时，页面会单独提醒。
+
+打开原文只向本站发送条目编号和家庭口令。正文和来源卡共用最多 12 条缓存。若书库已更新，页面不会把新版同号条目当作旧回答的出处。可以点「打开原书章节」查看回答当时的版本。
+
+若回答中断或两分钟没有进展，页面会保留已输入的新草稿，并把不完整的回答排除在后续对话之外。重新发送问题前，请留意再次调用模型可能产生费用。
 
 ### 维护和使用范围
 

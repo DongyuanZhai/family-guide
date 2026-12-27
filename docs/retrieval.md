@@ -14,6 +14,16 @@ The target is **entry 4-4**, about estimating tasks from past projects. 时间 o
 
 The original question counts once in the development set. The extra wording probe adds no cases to the totals.
 
+## When a citation is missing
+
+I sent the question ending in 时间 through the local app twice. Both runs used the real search indexes, answer handler and browser UI. I supplied the same scripted response mentioning **4-4** to both runs, including the one where retrieval missed the passage. This isolates what happens when an answer gives a number the model did not receive.
+
+**Left, BM25.** The target ranked 22nd. The app warns that the citation is absent from the 12 results and leaves it as plain text. **Right, hybrid.** The target ranked 7th. Both mentions open the same passage. The 11 other results are grouped below it.
+
+![The same scripted reply under BM25 and hybrid search. An orange warning on the left and two blue links to entry 4-4 on the right.](citation-comparison.png)
+
+This check covers the connection between search results and the page. It does not measure how often a model would generate an unsupported citation. You can inspect the ranks for this book snapshot with `node scripts/search.mjs "我每回都跟老板说三天能做完，结果一周还交不了，下次怎么报时间？"`.
+
 ## Results
 
 Each topic has a direct question and a conversational rewrite, with one preselected target. I used the original 10 pairs to choose the fields, weights and fusion settings. I then scored [20 more pairs from different sections](holdout.json) separately. All questions are synthetic, contain no family conversations and run without chat history.
