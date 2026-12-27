@@ -1,0 +1,199 @@
+:root {
+  --book-bg: #faf6ef;
+  --book-paper: #fffdf9;
+  --book-text: #282620;
+  --book-soft: #686256;
+  --book-line: #e3dcce;
+  --book-mark: #155d9e;
+  --book-tint: #e7f0fa;
+  --book-action: #125da5;
+  --book-flag: #90500a;
+  --book-leaf: #27654d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --book-bg: #1c1a17;
+    --book-paper: #272420;
+    --book-text: #f0ece2;
+    --book-soft: #bcb4a6;
+    --book-line: #474138;
+    --book-mark: #90c4ff;
+    --book-tint: #27394f;
+    --book-action: #175da1;
+    --book-flag: #ffbd71;
+    --book-leaf: #99d6b5;
+    color-scheme: dark;
+  }
+}
+#lookupBox {
+  border: 1px solid var(--book-line);
+  background: var(--book-bg);
+  color: var(--book-text);
+  width: min(100%, 700px);
+  max-width: 100%;
+  height: 92vh;
+  height: 92dvh;
+  max-height: 100%;
+  border-radius: 22px;
+  padding: 0;
+  margin: auto;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+#lookupBox::backdrop { background: rgb(16 16 14 / 52%); }
+@media (max-width: 640px) {
+  #lookupBox { border: 0; border-radius: 0; height: 100vh; height: 100dvh; }
+}
+.lookup, .lookup * { box-sizing: border-box; }
+.lookup [hidden], .lookup .book-status:empty { display: none !important; }
+.lookup {
+  background: var(--book-bg);
+  color: var(--book-text);
+  font: 18px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  padding: 0 clamp(16px, 4vw, 32px) calc(24px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+.lookup :is(h2, h3, p) { margin: 0; }
+.lookup button, .lookup input {
+  font: inherit;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  min-height: 46px;
+  padding: 0;
+  min-width: 0;
+}
+.lookup button, .lookup summary { cursor: pointer; touch-action: manipulation; }
+.lookup :focus-visible { outline: 3px solid var(--book-mark); outline-offset: 3px; }
+.lookup .book-mast {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: calc(62px + env(safe-area-inset-top));
+  padding: calc(6px + env(safe-area-inset-top)) 0 6px;
+  position: sticky;
+  top: 0;
+  background: var(--book-bg);
+  border-bottom: 1px solid var(--book-line);
+  z-index: 1;
+}
+.book-brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; }
+.book-brand::before {
+  content: "";
+  width: 21px;
+  height: 18px;
+  border-radius: 3px 5px 5px 3px;
+  background: linear-gradient(to right, transparent 4px, var(--book-bg) 4px 5px, transparent 5px),
+              linear-gradient(to top, var(--book-mark) 2px, var(--book-bg) 2px 4px, var(--book-mark) 4px);
+  border: 1px solid var(--book-mark);
+}
+.lookup .book-back { color: var(--book-mark); font-size: 17px; font-weight: 600; border-radius: 10px; padding-inline: 8px; }
+.lookup .book-offline { color: var(--book-leaf); font-size: 16px; }
+.lookup .book-offline::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin: 0 7px 2px 0; }
+.lookup h2 { margin: 22px 0 4px; line-height: 1.3; font-size: clamp(28px, 7vw, 34px); letter-spacing: .02em; }
+.lookup .book-subtitle, .lookup .book-status, .lookup .book-small, .lookup .book-credit {
+  color: var(--book-soft); font-size: 16px;
+}
+.lookup .book-form {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.lookup input[type=search] {
+  flex: 1;
+  width: 0;
+  color: var(--book-text);
+  background: var(--book-paper);
+  padding: 10px 12px;
+  border: 1px solid var(--book-line);
+  border-radius: 12px;
+  appearance: none;
+}
+.lookup input::placeholder { color: var(--book-soft); opacity: 1; }
+.lookup .book-go {
+  flex: none;
+  padding: 0 clamp(16px, 5vw, 24px);
+  color: white;
+  background: var(--book-action);
+  font-weight: 600;
+  border-radius: 12px;
+}
+.lookup .book-go:disabled { opacity: .65; }
+.lookup .book-orders { display: flex; gap: 8px; margin-bottom: 12px; }
+.lookup .book-orders button {
+  border-radius: 10px;
+  border: 1px solid var(--book-line);
+  padding: 7px 14px;
+  font-size: 17px;
+  color: var(--book-soft);
+}
+.lookup .book-orders [aria-pressed=true] {
+  font-weight: 600; color: var(--book-mark); background: var(--book-tint); border-color: currentColor;
+}
+.lookup .book-status { margin: 8px 0 12px; }
+.lookup .book-by-number {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 6px; flex-wrap: wrap; width: 100%; margin-top: -6px;
+  font-size: 16px; color: var(--book-soft);
+}
+.book-by-number span:last-child {
+  padding: 5px 12px; border-radius: 9px;
+  color: var(--book-mark); background: var(--book-tint); font-weight: 600;
+}
+.lookup h3 { font-weight: 600; margin: 28px 0 5px; font-size: 18px; }
+.lookup .book-example {
+  display: block;
+  position: relative;
+  width: 100%;
+  text-align: left;
+  color: var(--book-text);
+  padding: 16px 26px 16px 0;
+  border-bottom: 1px solid var(--book-line);
+  border-radius: 0;
+}
+.book-example span { display: block; }
+.book-example span:first-child, .book-label { font-size: 16px; font-weight: 600; color: var(--book-mark); margin-bottom: 4px; }
+.book-example::after, .book-card > summary::after {
+  content: "";
+  position: absolute;
+  width: 8px; height: 8px;
+  transform: translateY(-50%) rotate(45deg);
+  border-right: 2px solid var(--book-mark);
+  border-top: 2px solid var(--book-mark);
+  right: 5px; top: 50%;
+}
+.book-card {
+  background: var(--book-paper);
+  border: 1px solid var(--book-line);
+  border-radius: 14px;
+  margin: 10px 0;
+  scroll-margin-top: 76px;
+}
+.book-card > summary {
+  display: block;
+  position: relative;
+  list-style: none;
+  padding: 14px 34px 14px 16px;
+}
+.book-card > summary::-webkit-details-marker { display: none; }
+.book-card > summary::after { top: 25px; right: 17px; transform: translateY(-50%) rotate(135deg); }
+.book-card[open] > summary::after { transform: translateY(-50%) rotate(-45deg); }
+.book-card strong { display: block; font-weight: 600; }
+.book-label { display: block; }
+.book-flag { margin-left: .6em; color: var(--book-flag); }
+.book-passage { padding: 0 16px 12px; }
+.lookup .book-passage > p:first-child { padding-top: 14px; border-top: 1px solid var(--book-line); }
+.book-passage p { white-space: pre-line; }
+.lookup .book-passage .book-small { margin: 10px 0 4px; }
+.lookup .book-passage :is(a, summary) { min-height: 44px; color: var(--book-mark); font-size: 17px; padding: 9px 0; }
+.book-passage a { display: inline-block; text-underline-offset: 4px; }
+.book-passage .book-note p { font-size: 17px; }
+.lookup .book-credit { margin: 24px 0 0; font-size: 15px; }
+@media (max-width: 360px) {
+  .lookup input[type=search] { font-size: 16px; padding-inline: 9px; }
+  .lookup .book-orders button { padding-inline: 10px; }
+}

@@ -7,6 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="生活顾问">
   <title>生活顾问</title>
+  <link rel="stylesheet" href="./lookup.css">
+  <link rel="stylesheet" href="./citations.css">
   <style>
     :root {
       --bg: #faf6ef; --card: #fffdf8; --text: #2d2a26; --muted: #6b655c;
@@ -28,21 +30,51 @@
       padding-top: calc(14px + env(safe-area-inset-top));
     }
     header h1 { margin: 0; font-size: 1.15em; font-weight: 600; }
-    header .ver { font-size: 0.75em; color: var(--muted); }
-    header button { font-size: 0.85em; background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); padding: 4px 10px; }
+    header .actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    header #openBook { color: var(--accent); font-weight: 600; }
+    header .ver { font-size: 0.75em; color: var(--muted); overflow-wrap: anywhere; }
+    header button { font-size: 0.85em; min-height: 44px; background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); padding: 4px 10px; }
+    @media (max-width: 368px) {
+      header { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-inline: 12px; gap: 2px 6px; }
+      header > div:first-child { display: contents; }
+      header .ver { grid-row: 2; grid-column: 1 / -1; }
+      header button { flex-shrink: 0; padding: 8px; }
+    }
     main { flex: 1; overflow-y: auto; padding: 16px 16px 8px; -webkit-overflow-scrolling: touch; }
     .msg { max-width: 92%; margin: 0 0 14px; padding: 12px 16px; border-radius: 14px; word-break: break-word; }
     .msg.me { background: var(--me); margin-left: auto; border-bottom-right-radius: 4px; }
     .msg.ai { background: var(--card); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    @media (max-width: 368px) {
+      main { padding-inline: 10px; }
+      .msg.ai { max-width: 100%; padding-inline: 12px; }
+    }
     .msg.ai p { margin: 0 0 0.6em; } .msg.ai p:last-child { margin-bottom: 0; }
     .msg.ai h1, .msg.ai h2, .msg.ai h3 { font-size: 1.05em; margin: 0.8em 0 0.3em; }
     .msg.ai ul, .msg.ai ol { padding-left: 1.3em; margin: 0.3em 0 0.6em; }
     .msg.ai li { margin-bottom: 0.4em; }
     .msg.ai a { color: var(--accent); word-break: break-all; }
+    .msg.ai .answer-note {
+      border-left: 3px solid #c67a2d; padding-left: 10px;
+      font-size: 0.94em; margin-top: 0.6em;
+    }
     .msg.ai.error { color: #b42318; }
-    .sources { font-size: 0.8em; color: var(--muted); margin: -6px 0 16px 4px; }
-    .sources summary { cursor: pointer; }
-    .sources a { color: var(--muted); }
+    .msg.ai.error button {
+      display: block; margin-top: 8px; background: var(--bg); color: var(--accent);
+      font: inherit; min-height: 44px; padding: 4px 12px; border-radius: 10px; border: 1px solid var(--border);
+    }
+    @media (prefers-color-scheme: dark) { .msg.ai.error { color: #ffada4; } }
+    .sources { color: var(--muted); font-size: 0.9em; margin: 0 0 20px; max-width: 40em; overflow-wrap: anywhere; }
+    .sources summary { cursor: pointer; padding: 9px 4px; min-height: 44px; }
+    .sources strong { color: var(--text); }
+    .sources p { margin: 0 0 8px; }
+    .sources a { color: var(--accent); display: inline-block; padding: 8px 0; text-underline-offset: 3px; }
+    .sources .passage { margin-top: 6px; padding: 0 10px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+    .sources .passage summary { color: var(--text); }
+    .sources .passage[open] summary { border-bottom: 1px solid var(--border); }
+    .passage-copy { color: var(--text); padding: 12px 4px 6px; }
+    .passage-copy p { white-space: pre-line; }
+    .sources .book-note { color: var(--muted); }
+    .sources .source-note { display: block; color: var(--text); border-left: 3px solid #c67a2d; padding-left: 10px; margin-bottom: 10px; }
     .thinking { color: var(--muted); font-size: 0.9em; }
     .thinking::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
     @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
@@ -54,7 +86,7 @@
       padding-bottom: calc(10px + env(safe-area-inset-bottom));
     }
     textarea {
-      flex: 1; font: inherit; resize: none; border: 1px solid var(--border); border-radius: 12px;
+      flex: 1; min-width: 0; font: inherit; resize: none; border: 1px solid var(--border); border-radius: 12px;
       padding: 10px 14px; background: var(--bg); color: var(--text); max-height: 140px;
     }
     form button {
@@ -69,14 +101,19 @@
     .gate input { width: 100%; font: inherit; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); margin-bottom: 12px; }
     .gate button { width: 100%; font: inherit; font-weight: 600; background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 12px; }
     .hidden { display: none; }
+    .chips button { min-height: 44px; }
+    #send { align-self: flex-end; min-height: 54px; }
+    @media (prefers-color-scheme: dark) {
+      #send, #codeBtn { background: #155da2; }
+    }
   </style>
 </head>
 <body>
   <div id="gate" class="gate hidden">
     <div>
       <h2>请输入口令</h2>
-      <p>这是家里人专用的，口令问一下孩子就好。输一次以后不用再输。</p>
-      <input id="codeInput" type="text" inputmode="text" autocomplete="off" placeholder="口令">
+      <p id="codeHint" role="status">这是家里人专用的。输入家庭口令，就可以提问或查书。</p>
+      <input id="codeInput" type="text" inputmode="text" autocomplete="off" enterkeyhint="go" aria-label="家庭口令" placeholder="口令">
       <button id="codeBtn">进入</button>
     </div>
   </div>
@@ -84,13 +121,28 @@
   <header>
     <div>
       <h1>生活顾问</h1>
-      <div class="ver" id="ver">根据《高性价比人生指南》回答</div>
+      <div class="ver" id="ver">《高性价比人生指南》</div>
     </div>
-    <button id="clearBtn">重新开始</button>
+    <div class="actions">
+      <button id="openBook" aria-haspopup="dialog">查原文</button>
+      <button id="clearBtn">重新开始</button>
+    </div>
   </header>
 
+  <dialog id="lookupBox" aria-label="查原文">
+    <div id="lookup" class="lookup"></div>
+  </dialog>
+
+  <dialog id="citationBox" aria-labelledby="citationTitle">
+    <div class="citation-bar">
+      <strong id="citationTitle">核对原文</strong>
+      <button type="button" class="citation-back" autofocus>返回回答</button>
+    </div>
+    <div class="citation-body" aria-live="polite"></div>
+  </dialog>
+
   <main id="chat">
-    <p class="welcome">有什么事拿不准，直接问。我会先去书里查，再告诉您书上怎么说、出自哪一条。可以点下面的例子试试。</p>
+    <p class="welcome">拿不准的事，可以直接问。想自己翻书，点右上角的「查原文」。</p>
     <div class="chips" id="chips">
       <button>有人推销保健品，买不买</button>
       <button>老人的钱怎么放才安全</button>
@@ -102,11 +154,14 @@
   </main>
 
   <form id="form">
-    <textarea id="input" rows="1" placeholder="输入您的问题" required></textarea>
+    <textarea id="input" rows="1" aria-label="您的问题" placeholder="输入您的问题" required></textarea>
     <button id="send" type="submit">发送</button>
   </form>
 
-  <script>
+  <script type="module">
+    // A missing optional view must not block sign-in or erase a streamed answer.
+    const sourcesView = import("./sources.mjs").catch(() => null);
+    const notesView = import("./answer-notes.mjs").catch(() => null);
     const chat = document.getElementById("chat");
     const form = document.getElementById("form");
     const input = document.getElementById("input");
@@ -114,8 +169,65 @@
     const gate = document.getElementById("gate");
     const history = [];
     let code = "";
+    let loginVersion = 0;
     try { code = localStorage.getItem("code") || ""; } catch {}
-
+    const openBook = document.getElementById("openBook");
+    const dialog = document.getElementById("lookupBox");
+    const citationBox = document.getElementById("citationBox");
+    // Source cards work even when the optional inline view cannot load.
+    const citedReader = import("./cited-reader.mjs")
+      .then(({ createCitedReader }) => createCitedReader(() => ({ code, loginVersion }), rejectCode))
+      .catch(() => null);
+    const citations = Promise.all([import("./citations.mjs"), citedReader])
+      .then(([{ createCitations }, read]) => read && createCitations(citationBox, read, () => Boolean(code)))
+      .catch(() => null);
+    let reader, pendingLookup, lastQuestion = "";
+    function closeReader() {
+      reader?.reset();
+      if (dialog.open) dialog.close();
+    }
+    dialog.addEventListener("cancel", () => reader?.reset());
+    dialog.addEventListener("close", () => { if (!dialog.open) reader?.reset(); });
+    function rejectCode() {
+      // A reader and a chat request can overlap. Recover only the text,
+      // never resubmit either request after a new sign-in.
+      loginVersion++;
+      if (citationBox.open) citationBox.close();
+      if (dialog.open) pendingLookup = reader.draft;
+      closeReader();
+      // Another tab may have signed in while this request was in flight.
+      try { if (localStorage.getItem("code") === code) localStorage.removeItem("code"); } catch {}
+      code = "";
+      document.getElementById("codeInput").value = "";
+      document.getElementById("codeHint").textContent = "口令不对，请再输一次。";
+      gate.classList.remove("hidden");
+    }
+    async function openReader(question, searchNow = false) {
+      if (!code) { gate.classList.remove("hidden"); return; }
+      if (openBook.disabled || dialog.open) return;
+      openBook.disabled = true;
+      try {
+        if (!reader) {
+          const { mountLookup, requestSearch } = await import("./lookup.mjs");
+          reader = mountLookup(document.getElementById("lookup"), {
+            lookup: (q, signal) => requestSearch(q, signal, code),
+            close: closeReader,
+            onUnauthorized: rejectCode,
+          });
+        }
+        if (!code) return;
+        // Text is offered for editing. Opening the reader never submits it.
+        reader.prepare(question);
+        dialog.showModal();
+        dialog.scrollTop = 0;
+        if (searchNow) reader.search();
+      } catch {
+        add("ai error", "暂时无法打开原文查找，请稍后再试。");
+      } finally {
+        openBook.disabled = false;
+      }
+    }
+    openBook.onclick = () => openReader(input.value.trim() || lastQuestion);
     if (!code) gate.classList.remove("hidden");
     document.getElementById("codeBtn").onclick = () => {
       const v = document.getElementById("codeInput").value.trim();
@@ -123,13 +235,28 @@
       code = v;
       try { localStorage.setItem("code", v); } catch {}
       gate.classList.add("hidden");
+      if (pendingLookup !== undefined) {
+        const q = pendingLookup;
+        pendingLookup = undefined;
+        void openReader(q);
+      }
     };
+    document.getElementById("codeInput").addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        document.getElementById("codeBtn").click();
+      }
+    });
     document.getElementById("clearBtn").onclick = () => location.reload();
     document.getElementById("chips").addEventListener("click", (e) => {
       if (e.target.tagName === "BUTTON") { input.value = e.target.textContent; form.requestSubmit(); }
     });
 
-    input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+    function fitDraft() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight + 2, 140) + "px";
+    }
+    input.addEventListener("input", fitDraft);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
 
     // 很小的 markdown 渲染：标题、列表、加粗、链接。先转义再处理，防止注入。
@@ -137,7 +264,7 @@
     function inline(s) {
       return esc(s)
         .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-        .replace(/(https?:\/\/[^\s<）)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+        .replace(/(https?:\/\/[^\s<（），。；！？、)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
     }
     function render(md) {
       const out = []; let list = null;
@@ -148,7 +275,8 @@
         if (!line.trim()) { close(); continue; }
         if ((m = line.match(/^#{1,4}\s+(.*)/))) { close(); out.push(`<h3>${inline(m[1])}</h3>`); }
         else if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); }
-        else if ((m = line.match(/^\s*\d+[.、)]\s*(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
+        // 保留句首的电话、年份、小数和并列数字，例如“120、119”和“1.5 天”。
+        else if ((m = line.match(/^\s*[1-9]\d?(?:\.(?!\d)|、(?!\s*\d)|\))\s*(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
         else { close(); out.push(`<p>${inline(line)}</p>`); }
       }
       close();
@@ -164,71 +292,197 @@
       return div;
     }
 
+    const nearEnd = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
+    // Notes, links and the source list may arrive in any order. Preview the
+    // list only in spare space, and never pull someone back after they scroll.
+    function followAnswer(message) {
+      let position = nearEnd() ? chat.scrollTop : null;
+      return () => {
+        if (position === null || message.nextElementSibling !== chat.lastElementChild ||
+            Math.abs(position - chat.scrollTop) > 1) {
+          position = null;
+          return;
+        }
+        const box = message.getBoundingClientRect(), view = chat.getBoundingClientRect();
+        const preview = Math.min(view.height / 3, Math.max(0, view.height - box.height - 16));
+        chat.scrollTop += box.bottom - view.bottom + preview + 8;
+        position = chat.scrollTop;
+      };
+    }
+
+    // An explicit excerpt belongs to the displayed answer only. Neither the
+    // provider's text nor the next question's history should pick up book notes.
+    async function showNotes(message, answer, response, version, align) {
+      try {
+        const view = await notesView;
+        const notes = view?.answerNotes(answer, response.headers.get("X-Sources"), version);
+        if (!notes?.length) return;
+        const box = document.createElement("aside");
+        box.className = "answer-note";
+        box.setAttribute("aria-label", "原文补充");
+        for (const line of notes) {
+          const p = document.createElement("p");
+          p.textContent = line;
+          box.append(p);
+        }
+        message.append(box);
+        align();
+      } catch { /* The quoted answer and source cards remain available. */ }
+    }
+
+    async function showSources(message, answer, response, version, align) {
+      const slot = document.createElement("div");
+      chat.appendChild(slot);
+      try {
+        const view = await sourcesView;
+        const header = response.headers.get("X-Sources");
+        const panel = view.sourcePanel(answer, header, version, async (source, edition) => {
+          const read = await citedReader;
+          if (!read) throw new Error("Reader unavailable");
+          return read(source, edition);
+        });
+        slot.replaceWith(panel);
+        align();
+        // Link only a completed turn. If optional decoration fails, the answer
+        // and the full source list are already visible.
+        (await citations)?.link(message, answer, header, version);
+        align();
+      } catch {
+        slot.className = "sources";
+        slot.textContent = "暂时无法显示来源，请稍后刷新页面再试。";
+      }
+    }
+
+    // Only messages written here may reach the error bubble. Never display provider payloads.
+    class ReplyError extends Error {}
+
+    async function readReply(body, show) {
+      const reader = body.getReader();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let buffer = "", text = "", stopped = false, responseId;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value, { stream: !done });
+          const lines = buffer.split(/\r\n?|\n/);
+          buffer = done ? "" : lines.pop();
+          for (const line of lines) {
+            if (!line.trim() || /^(?::|id:|retry:|event:\s*message\s*$)/.test(line)) continue;
+            if (!line.startsWith("data:")) throw new Error();
+            const payload = line.slice(5).trim();
+            // Some compatible providers omit finish_reason. EOF alone never confirms completion.
+            if (payload === "[DONE]") {
+              if (!text.trim()) throw new ReplyError("没有收到回答，请再试一次。");
+              if (text.includes("\0") || text.isWellFormed?.() === false) throw new Error();
+              return text;
+            }
+            const frame = JSON.parse(payload);
+            if (frame.error || !Array.isArray(frame.choices)) throw new Error();
+            if (frame.id != null) {
+              responseId ??= frame.id;
+              if (typeof responseId !== "string" || responseId !== frame.id) throw new Error();
+            }
+            if (!frame.choices.length && frame.usage) continue;
+            if (stopped || frame.choices.length !== 1) throw new Error();
+            const { delta, finish_reason: reason, index } = frame.choices[0];
+            if (reason === "length") throw new ReplyError("回答太长，没能完整显示。请把问题分开问。");
+            if (reason != null && reason !== "stop") throw new ReplyError("这次没能回答，请换个问法。");
+            stopped = reason === "stop";
+            if (index != null && index !== 0) throw new Error();
+            if (delta == null ? !stopped : typeof delta !== "object" || Array.isArray(delta)) throw new Error();
+            if (delta?.tool_calls || delta?.function_call || delta?.refusal || delta?.error) throw new Error();
+            const chunk = delta?.content;
+            if (chunk != null && typeof chunk !== "string") throw new Error();
+            if (chunk) {
+              text += chunk;
+              show(text, chunk);
+            }
+          }
+          if (done) throw new Error();
+        }
+      } finally {
+        // [DONE] can arrive before the connection closes.
+        reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const q = input.value.trim();
-      if (!q) return;
+      if (!q || send.disabled) return;
       if (!code) { gate.classList.remove("hidden"); return; }
       document.getElementById("chips")?.remove();
       document.querySelector(".welcome")?.remove();
       input.value = ""; input.style.height = "auto";
+      lastQuestion = q;
+      const loginAtSend = loginVersion;
       send.disabled = true;
       add("me", esc(q));
       const ai = add("ai", '<span class="thinking">正在翻书</span>');
 
-      let text = "";
+      let idle;
+      const request = new AbortController();
+      // A stalled mobile connection may never close. Keep slow replies alive
+      // while they make progress, and never resend a billable question here.
+      function resetTimeout() {
+        clearTimeout(idle);
+        idle = setTimeout(() => request.abort(), 120_000);
+      }
       try {
+        resetTimeout();
         const res = await fetch("/api/ask", {
           method: "POST",
+          signal: request.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question: q, history: history.slice(-6), code }),
         });
+        resetTimeout();
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          if (res.status === 401) { try { localStorage.removeItem("code"); } catch {} code = ""; gate.classList.remove("hidden"); }
-          throw new Error(err.error || `出错了（${res.status}）`);
+          if (res.status === 401) {
+            if (loginAtSend !== loginVersion) throw new ReplyError("上次请求的口令已失效，请重新发送问题。");
+            rejectCode();
+            throw new ReplyError("请重新输入口令，再发送问题。");
+          }
+          if (res.status === 400 && q.length > 500) throw new ReplyError("请把问题缩短到 500 字以内，再试一次。");
+          throw new ReplyError("暂时无法回答，请稍后再试。");
         }
         const ver = res.headers.get("X-Book-Version");
-        if (ver) document.getElementById("ver").textContent = "书的版本 " + ver;
+        if (ver) document.getElementById("ver").textContent = "原书 " + ver;
 
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = "";
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n"); buf = lines.pop();
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const delta = JSON.parse(payload).choices?.[0]?.delta?.content;
-              if (delta) { text += delta; ai.innerHTML = render(text); chat.scrollTop = chat.scrollHeight; }
-            } catch {}
-          }
-        }
-        if (!text) throw new Error("没有收到回答，请再试一次");
+        const text = await readReply(res.body, (partial, chunk) => {
+          if (chunk.trim()) resetTimeout();
+          const follow = nearEnd();
+          ai.innerHTML = render(partial);
+          if (follow) chat.scrollTop = chat.scrollHeight;
+        });
+        if (request.signal.aborted) throw new Error();
         history.push({ role: "user", content: q }, { role: "assistant", content: text });
 
-        const src = res.headers.get("X-Sources");
-        if (src) {
-          const list = JSON.parse(decodeURIComponent(src));
-          if (list.length) {
-            const d = document.createElement("details");
-            d.className = "sources";
-            d.innerHTML = `<summary>本次翻到的 ${list.length} 条（点开可去原书核对）</summary>` +
-              list.map((s) => `<div><a href="${s.url}" target="_blank" rel="noopener">${esc(s.label)}</a> ${esc(s.title)}</div>`).join("");
-            chat.appendChild(d);
-          }
-        }
+        const align = followAnswer(ai);
+        void showNotes(ai, text, res, ver, align);
+        void showSources(ai, text, res, ver, align);
       } catch (err) {
         ai.className = "msg ai error";
-        ai.textContent = err.message;
-      } finally {
-        send.disabled = false;
+        ai.setAttribute("role", "alert");
+        ai.textContent = request.signal.aborted ? "等待回答超时，请重新发送问题。" :
+          err instanceof ReplyError ? err.message : "回答没收全，请重新发送问题。";
+        if (code && q.length <= 500) {
+          const find = document.createElement("button");
+          find.type = "button";
+          find.textContent = "用这个问题查原文";
+          find.setAttribute("aria-haspopup", "dialog");
+          find.onclick = () => openReader(q, true);
+          ai.append(find);
+        }
+        if (!input.value) {
+          input.value = q;
+          fitDraft();
+        }
         chat.scrollTop = chat.scrollHeight;
+      } finally {
+        clearTimeout(idle);
+        send.disabled = false;
       }
     });
   </script>
