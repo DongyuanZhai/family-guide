@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { prepareAnswer } from "../lib/answer.mjs";
 import { answerNotes, sourceHints } from "../public/answer-notes.mjs";
+import { resolveTargets } from "../eval/cases.mjs";
 
 const book = JSON.parse(await readFile(new URL("../public/entries.json", import.meta.url), "utf8"));
-assert.equal(book.commit, "9c131a5", "Use the book edition used in the comparison.");
 const version = book.commit + " " + book.builtAt;
-const byId = new Map(book.entries.map(e => [e.id, e]));
+const byId = resolveTargets(book.entries);
 let covered = 0;
 for (const entry of book.entries) {
   const hints = sourceHints(entry);

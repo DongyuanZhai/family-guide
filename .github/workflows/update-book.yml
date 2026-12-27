@@ -19,6 +19,17 @@ jobs:
           node-version: 22
       - run: node scripts/build-entries.mjs
       - run: node --test
+      # Flag evaluation drift separately. A renamed entry should not block
+      # the scheduled book refresh while its synthetic label is reviewed.
+      - name: Compare the refreshed book with the retrieval baseline
+        id: evaluation
+        continue-on-error: true
+        shell: bash
+        run: |
+          node eval/check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node docs/check-answer-notes.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.evaluation.outcome == 'failure'
+        run: echo "::warning::Review the RAG checks for this edition. The weekly refresh will continue."
       - name: Commit if changed
         run: |
           git config user.name "github-actions[bot]"

@@ -2,7 +2,7 @@
 
 I built this mobile app for my parents. They can ask a question in Chinese, tap a citation to check the original passage or search the book directly with **查原文**. A Cloudflare Pages Function combines BM25 and Chinese embeddings. Only the answer step calls DeepSeek.
 
-[Retrieval results](docs/retrieval.md) · [Short answers](docs/short-answers.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
+[Retrieval results](docs/retrieval.md) · [Short answers](docs/short-answers.md) · [Offline checks](eval/README.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
 
 ## Can my parents read the answer on one screen?
 
@@ -72,6 +72,7 @@ With Node.js 22 or newer, run these commands in this branch. They work offline w
 node scripts/search.mjs "租房押金怎么退"
 node scripts/search.mjs "4-4"
 node --test
+node eval/check.mjs
 node docs/check-answer-prompt.mjs
 node docs/check-answer-notes.mjs
 node docs/check-references.mjs
@@ -104,6 +105,12 @@ node docs/check-reader.mjs
 「全部结果」先列出最多 12 条检索结果，再补上尚未出现的关键词前 3 条。「关键词匹配」只看这 3 条以内的结果。点开条目可看正文、原书备注和证据等级。查书不会改变聊天草稿、历史或发给回答模型的条目。
 
 网站查书需要连接本站并输入家庭口令。[查书接口](functions/api/search.js)只接收当前搜索词和口令，使用随网站部署的书库和索引，不调用外部模型。打开原书章节链接会访问 GitHub。
+
+### 离线评测
+
+运行 `node eval/check.mjs` 可以用 262 个模拟场景检查实际问答接口。每次都核对送给模型的条目和页面收到的来源。80 个场景还会去掉历史再测一次，看上文对追问和换题的影响。运行 `node docs/check-answer-notes.mjs` 检查 26 段模拟回答中的条件、年份和误补情况。两项都不调用模型。
+
+拉取请求和主分支推送会自动生成[评测报告](eval/README.md)。周更时也会检查，如果书库内容变化导致原有题目需要复核，报告会提醒维护者，书库仍按原流程更新。
 
 ### 在本地运行
 
