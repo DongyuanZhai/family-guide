@@ -4,6 +4,10 @@ I built this mobile app for my parents. They can ask a question in Chinese, tap 
 
 [Retrieval results](docs/retrieval.md) · [Short answers](docs/short-answers.md) · [Offline checks](eval/README.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
 
+**[Try the retrieval demo](https://family-guide.pages.dev/lab/?lang=en)** · **[中文回放](https://family-guide.pages.dev/lab/)** · [Run it offline](docs/lab.md)
+
+Ask who should do the dishes and a passage about *unpaid work* is easy to miss. In the [recorded search](https://family-guide.pages.dev/lab/?lang=en&case=paraphrase-10-9), that passage moves from 41st in the candidate list to first after reranking. Switch to [project deadlines](https://family-guide.pages.dev/lab/?lang=en&case=paraphrase-4-4) to see the opposite problem. The demo uses synthetic questions, works without a family code and makes no model calls.
+
 ## Can my parents read the answer on one screen?
 
 My first prompt asked for three to five actions, even when someone wanted a single phrase. The [current prompt](lib/answer.mjs) asks for the answer first, a nearby citation and any conditions that change the advice. Readers can open the original wording and notes. A disputed passage is marked on the citation itself.
@@ -89,6 +93,10 @@ node docs/check-reader.mjs
 ## 中文使用与部署
 
 这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答结束后，点蓝色编号就能对照书里怎么说。点「返回回答」可以接着看，刚写的草稿也会保留。家庭服务需要口令，上图使用预写的演示回答。
+
+### 公开演示
+
+[检索回放](https://family-guide.pages.dev/lab/)可以直接打开，不需要家庭口令。试试切换「口语问法」和「直接问法」，点选一行看入选的原文。题目来自模拟数据，英文只用于阅读。演示不会访问家庭对话或调用模型。[离线版说明](docs/lab.md)
 
 ### 追问和换话题
 
