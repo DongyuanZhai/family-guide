@@ -31,7 +31,7 @@ export function checkResults(data, question) {
         ![e.title, e.human].every(t => typeof t === "string" && t.trim()) ||
         ![e.grade, e.note].every(t => typeof t === "string") ||
         ![e.dispute, e.todo].every(t => typeof t === "boolean")) throw new Error();
-    byId.set(e.id, { ...e, url: chapterUrl(e.url, version) });
+    byId.set(e.id, { ...e, url: chapterUrl(e.url, version, e.id) });
   }
   if (keywordIds.some(id => !byId.has(id)) ||
       results.slice(12).some(e => !keywordIds.includes(e.id))) throw new Error();

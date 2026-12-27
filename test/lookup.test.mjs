@@ -11,6 +11,13 @@ const entry = n => ({
 const book = { version, results: [1, 2, 3].map(entry), keywordIds: ["1-3", "1-1"] };
 const ok = (data = book, edition = version) => Response.json(data, { headers: { "X-Book-Version": edition } });
 
+test("a same-edition chapter from another section is not a fallback link", () => {
+  const bad = { ...entry(1), url: url.replace("01-", "02-") };
+  const page = checkResults({ ...book, results: [bad], keywordIds: [] });
+  assert.equal(page.results[0].url, null);
+  assert.equal(page.results[0].human, bad.human);
+});
+
 // Only the DOM operations used by the reader. Capture the submit promise for deterministic races.
 class Element {
   children = [];

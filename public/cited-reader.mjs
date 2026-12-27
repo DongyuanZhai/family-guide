@@ -26,7 +26,7 @@ export function createCitedReader(getSession, onUnauthorized) {
   return async function read(source, version) {
     const { id, label, title, url } = source || {};
     const parts = typeof id === "string" && /^([1-9]\d{0,5})-([1-9]\d{0,5})$/.exec(id);
-    const link = typeof url === "string" && chapterUrl(url, version);
+    const link = typeof url === "string" && chapterUrl(url, version, id);
     // A label is the only text sent. Never forward arbitrary header text as a question.
     if (!parts || label !== "第 " + parts[1] + " 节第 " + parts[2] + " 条" ||
         typeof title !== "string" || !title.trim() || !link ||

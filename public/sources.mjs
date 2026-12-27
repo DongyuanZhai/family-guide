@@ -1,30 +1,39 @@
 // A matching number identifies a retrieved entry. It cannot establish whether
 // the answer accurately describes that entry. Keep the two claims separate.
-const pattern = /第\s*(\d+)\s*节\s*第\s*(\d+)\s*条/gu;
-const chapter = /^\/eternity4719\/HowToLiveBetter\/blob\/([a-f0-9]{7,40})\/book\/[^/]+\.md$/;
+const pattern = /第[^\S\r\n]*([0-9０-９]{1,6})[^\S\r\n]*[节節][^\S\r\n]*第[^\S\r\n]*([0-9０-９]{1,6})[^\S\r\n]*[条條]/gu;
+const chapter = /^\/eternity4719\/HowToLiveBetter\/blob\/([a-f0-9]{7,40})\/book\/(\d{1,6})-[^/]+\.md$/;
 const labelFor = id => {
   const [sec, num] = id.split("-");
   return "第 " + sec + " 节第 " + num + " 条";
 };
 
-export function citationIds(text) {
-  const ids = new Set();
-  // Mirror inline() in index.html before NFKC so full-width stars stay literal.
-  const visible = text.replace(/\*\*(.+?)\*\*/g, "$1").normalize("NFKC");
-  for (const match of visible.matchAll(pattern)) {
-    // Normalize leading zeroes without rounding long numbers.
-    const clean = part => part.replace(/^0+(?=\d)/, "");
-    ids.add(clean(match[1]) + "-" + clean(match[2]));
+// Both the source list and the buttons use the same printed labels. Normalize
+// only digits, keeping offsets in the original display text for DOM ranges.
+export function* printedReferences(text) {
+  const digits = part => part.normalize("NFKC").replace(/^0+(?=\d)/, "");
+  for (const match of text.matchAll(pattern)) {
+    const id = digits(match[1]) + "-" + digits(match[2]);
+    yield { id, start: match.index, end: match.index + match[0].length };
   }
-  return [...ids];
 }
 
-export function chapterUrl(value, version) {
+export function citationIds(text) {
+  // As in inline(), links cannot extend past the end of a bold text node.
+  // Keep a gap for each link so its two neighbors cannot form a new label.
+  const visible = text.split(/\*\*(.+?)\*\*/g)
+    .map(part => part.replace(/https?:\/\/[^\s）)]+/g, "\0")).join("");
+  return [...new Set(Array.from(printedReferences(visible), ref => ref.id))];
+}
+
+export function chapterUrl(value, version, id) {
   try {
     const link = new URL(value);
-    const revision = chapter.exec(decodeURIComponent(link.pathname))?.[1];
+    const path = chapter.exec(decodeURIComponent(link.pathname));
+    // Check the chapter before offering a fallback link, even if a passage
+    // request later fails or the reader has been updated to a newer edition.
     if (link.origin !== "https://github.com" || link.username || link.password ||
-        link.hash || link.search || !revision || revision !== version?.split(" ")[0]) return null;
+        link.hash || link.search || !path || path[1] !== version?.split(" ")[0] ||
+        String(Number(path[2])) !== id?.split("-")[0]) return null;
     return link.href;
   } catch {
     return null;
@@ -43,9 +52,9 @@ export function readSources(header, version) {
     for (const item of list) {
       if (typeof item?.label !== "string" || typeof item?.title !== "string") return null;
       const [id] = citationIds(item.label);
-      if (!id || seen.has(id) || labelFor(id) !== item.label) return null;
+      if (!id || !/^[1-9]\d{0,5}-[1-9]\d{0,5}$/.test(id) || seen.has(id) || labelFor(id) !== item.label) return null;
       seen.add(id);
-      result.push({ id, label: item.label, title: item.title, url: chapterUrl(item.url, version) });
+      result.push({ id, label: item.label, title: item.title, url: chapterUrl(item.url, version, id) });
     }
     return result;
   } catch {
@@ -62,8 +71,8 @@ export function matchSources(text, sources) {
   return { cited, absent, other };
 }
 
-// Fetch one public asset only when the reader asks for a passage. Share the
-// in-page read and allow retries. No prompt, access code or chat history is sent.
+// Compatibility for older pages calling sourcePanel with three arguments.
+// The current page supplies a reader that fetches just the requested entry.
 export function bookReader(load) {
   let pending;
   async function index() {

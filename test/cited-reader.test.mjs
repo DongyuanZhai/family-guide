@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createCitedReader } from "../public/cited-reader.mjs";
-import { readSources } from "../public/sources.mjs";
+import { matchSources, readSources } from "../public/sources.mjs";
+import { onRequestPost as ask } from "../functions/api/ask.js";
 import { onRequestPost } from "../functions/api/search.js";
 
 const version = "abc1234 2026-12-20";
@@ -24,6 +26,53 @@ function setup(t, handle) {
   const read = createCitedReader(() => session, unauthorized);
   return { session, read, calls: () => mock.mock.callCount(), rejected: () => unauthorized.mock.callCount() };
 }
+
+test("a hybrid answer and its numbered lookup use the same passage from the bundled book", async t => {
+  const asset = path => readFile(new URL("../public" + path, import.meta.url));
+  const { entries, commit, builtAt } = JSON.parse(await asset("/entries.json"));
+  const entry = entries.find(e => /\p{Script=Han}{2}/u.test(e.title) && e.title.length <= 500);
+  const label = "第 " + entry.sec + " 节第 " + entry.num + " 条";
+  const env = {
+    ACCESS_CODE: "demo", DEEPSEEK_API_KEY: "unused", UPSTREAM_URL: "https://provider.invalid/v1/chat/completions",
+    ASSETS: { fetch: async url => {
+      assert.ok(["/entries.json", "/bm25.bin", "/zh-model.bin", "/entry-vectors.bin"].includes(url.pathname));
+      return new Response(await asset(url.pathname));
+    } },
+  };
+  const answer = "见" + label + "。";
+  const frame = JSON.stringify({ choices: [{ delta: { content: answer }, finish_reason: "stop" }] });
+  const stream = "data: " + frame + "\n\ndata: [DONE]\n\n";
+  const { read, calls } = setup(t, async (url, init) => {
+    if (url === env.UPSTREAM_URL) {
+      const prompt = JSON.parse(init.body).messages.at(-1).content;
+      assert.ok(prompt.startsWith("## 查到的条目\n\n### " + label + "：" + entry.title + "\n"));
+      assert.ok(prompt.split("\n\n### ")[1].includes("\n说人话：" + entry.human + "\n"));
+      return new Response(stream);
+    }
+    assert.equal(url, "/api/search");
+    assert.deepEqual(JSON.parse(init.body), { question: label, code: "demo" });
+    return onRequestPost({ env, request: new Request("https://guide.invalid" + url, init) });
+  });
+  const request = new Request("https://guide.invalid/api/ask", {
+    method: "POST", body: JSON.stringify({ question: entry.title, code: "demo" }),
+  });
+  const res = await ask({ request, env });
+  assert.equal(res.headers.get("X-Retrieval-Mode"), "hybrid");
+  assert.equal(await res.text(), stream);
+  assert.equal(calls(), 1);
+  const edition = res.headers.get("X-Book-Version");
+  assert.equal(edition, commit + " " + builtAt);
+  const sources = readSources(res.headers.get("X-Sources"), edition);
+  const { cited } = matchSources(answer, sources);
+  assert.deepEqual(cited, [sources[0]]);
+  const url = new URL("https://github.com/eternity4719/HowToLiveBetter/blob/" + commit + "/" + entry.file).href;
+  assert.deepEqual(sources[0], { id: entry.id, label, title: entry.title, url });
+  const passage = await read(cited[0], edition);
+  assert.equal(calls(), 2);
+  assert.equal(passage.human, entry.human);
+  assert.deepEqual(await read(cited[0], edition), passage);
+  assert.equal(calls(), 2); // One in-memory provider response and one reader POST.
+});
 
 test("one protected reference lookup for a card and an inline citation, with no chat data", async t => {
   const paths = [];
@@ -56,7 +105,7 @@ test("malformed labels and absent or unsafe chapter metadata never become reques
   const s = source(4);
   for (const change of [{ id: "4-5" }, { id: 4 }, { label: s.label + " 其他问题" }, { title: " " },
     { url: null }, { url: "" }, { url: "https://example.invalid" }, { url: s.url + "?test" },
-    { url: s.url.replace("abc1234", "def4567") }]) {
+    { url: s.url.replace("abc1234", "def4567") }, { url: s.url.replace("04-", "03-") }]) {
     await assert.rejects(read({ ...s, ...change }, version));
   }
   for (const bad of [null, "", "abc1234", "abc1234 invalid"]) await assert.rejects(read(s, bad));

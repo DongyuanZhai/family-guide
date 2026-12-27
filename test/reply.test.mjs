@@ -6,10 +6,13 @@ import { onRequestPost } from "../functions/api/ask.js";
 
 import { sourcePanel } from "../public/sources.mjs";
 import { mountLookup, requestSearch } from "../public/lookup.mjs";
+import { createCitedReader } from "../public/cited-reader.mjs";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const script = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
   .replace('import("./sources.mjs")', 'Promise.resolve(view)')
+  .replace('import("./cited-reader.mjs")', 'Promise.resolve({ createCitedReader })')
+  .replace('import("./citations.mjs")', 'Promise.reject(new Error("inline view offline"))')
   .replace('import("./lookup.mjs")', 'Promise.resolve(lookupView)');
 const frame = data => "data: " + JSON.stringify(data) + "\n\n";
 const delta = (content, finish_reason) => frame({ choices: [{ delta: { content }, finish_reason }] });
@@ -48,6 +51,7 @@ function page(fetchNext, clock = globalThis) {
   const { chat, form, gate, input } = nodes;
   gate.classList.add("hidden");
   runInNewContext(script, {
+    createCitedReader,
     document: { getElementById: id => nodes[id], querySelector: () => null, createElement: element },
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v),
       removeItem: k => storage.delete(k) },
@@ -72,6 +76,43 @@ function page(fetchNext, clock = globalThis) {
   return { ...nodes, submit, requests, storage,
     reply: () => chat.children.findLast(n => n.className.startsWith("msg ai")) };
 }
+
+test("the source card still opens when the inline citation module fails to load", async t => {
+  const version = "9c131a5 2026-12-20";
+  const source = { label: "第 4 节第 4 条", title: "估算工期",
+    url: "https://github.com/eternity4719/HowToLiveBetter/blob/9c131a5/book/04-test.md" };
+  const entry = { ...source, id: "4-4", human: "原文内容", grade: "B", note: "", dispute: false, todo: false };
+  const lookup = t.mock.method(globalThis, "fetch", async () => Response.json({
+    version, reference: { section: "4", number: "4" }, results: [entry], keywordIds: [],
+  }, { headers: { "X-Book-Version": version } }));
+  const app = page(() => new Response(delta(source.label, "stop") + end, { headers: {
+    ...headers, "X-Book-Version": version, "X-Sources": encodeURIComponent(JSON.stringify([source])),
+  } }));
+  await app.submit("问题");
+  const panel = app.chat.children.at(-1).children[0];
+  const card = panel.children.find(node => node.className === "passage");
+  globalThis.document = { createElement: element };
+  card.open = true;
+  try { await card.toggle(); } finally { delete globalThis.document; }
+  assert.match(card.textContent, /原文内容/);
+  assert.equal(lookup.mock.callCount(), 1);
+  const [url, init] = lookup.mock.calls[0].arguments;
+  assert.equal(url, "/api/search");
+  assert.deepEqual(JSON.parse(init.body), { question: source.label, code: "demo" });
+});
+
+test("a late 401 cannot erase the replacement code saved by another tab", async () => {
+  let finish;
+  const app = page(() => new Promise(resolve => { finish = resolve; }));
+  const pending = app.submit("问题");
+  app.storage.set("code", "other-tab");
+  finish(new Response(null, { status: 401 }));
+  await pending;
+  assert.equal(app.storage.get("code"), "other-tab");
+  assert.equal(app.gate.classList.has("hidden"), false);
+  assert.equal(app.input.value, "问题");
+  assert.equal(app.requests.length, 1);
+});
 
 test("a split Chinese reply renders progressively, accepts usage and commits only at [DONE]", async () => {
   let controller;

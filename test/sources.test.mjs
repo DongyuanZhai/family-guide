@@ -26,6 +26,18 @@ test("numeric references handle spacing, repeated mentions, leading zeros and fu
   assert.deepEqual(citationIds("第 4 节另见第 5 条，4-4 天，例会 12 次"), []);
 });
 
+test("inline and panel references agree on traditional labels, link text and paragraph breaks", () => {
+  assert.deepEqual(citationIds("第 ０４ 節第 **４** 條、第4节第4条、第４節第 ６ 条"), ["4-4", "4-6"]);
+  assert.deepEqual(citationIds("https://example.invalid/第4节第4条 另见第4节第5条"), ["4-5"]);
+  assert.deepEqual(citationIds("查阅 **https://example.invalid**，见第 4 节第 4 条。"), ["4-4"]);
+  assert.deepEqual(citationIds("第4节**https://example.invalid**第4条"), []);
+  assert.deepEqual(citationIds("https://example.invalid/a<第4节第4条"), []);
+  assert.deepEqual(citationIds("第４节\n第４条。第④节第4条。第 4 節第 ⁴ 條。"), []);
+  for (const label of ["第 0 节第 1 条", "第 4 节第 0 条", "第 1111111 节第 4 条"]) {
+    assert.equal(readSources(encode([{ ...sources[0], label }]), version), null);
+  }
+});
+
 test("bold parts of a visible citation match once, in reading order", () => {
   const text = "第 **4** 节第 **05** 条、**第 ４ 节** **第 ４ 条**、第4节第5条、**第4节**第8条";
   assert.deepEqual(matchSources(text, decoded), {
@@ -56,6 +68,7 @@ test("a missing or different book revision cannot silently open the latest chapt
   for (const [link, edition] of [
     ["https://example.invalid/unrelated", version], [null, version],
     [url, undefined], [url, "abc1235 2026-12-27"], [url.replace("abc1234", "main"), version],
+    [url.replace("04-", "03-"), version], [url.replace("04-", ""), version],
   ]) {
     const [source] = readSources(encode([{ ...sources[0], url: link }]), edition);
     assert.equal(source.url, null);

@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="生活顾问">
   <title>生活顾问</title>
   <link rel="stylesheet" href="./lookup.css">
+  <link rel="stylesheet" href="./citations.css">
   <style>
     :root {
       --bg: #faf6ef; --card: #fffdf8; --text: #2d2a26; --muted: #6b655c;
@@ -124,6 +125,14 @@
     <div id="lookup" class="lookup"></div>
   </dialog>
 
+  <dialog id="citationBox" aria-labelledby="citationTitle">
+    <div class="citation-bar">
+      <strong id="citationTitle">核对原文</strong>
+      <button type="button" class="citation-back" autofocus>返回回答</button>
+    </div>
+    <div class="citation-body" aria-live="polite"></div>
+  </dialog>
+
   <main id="chat">
     <p class="welcome">拿不准的事，可以直接问。想自己翻书，点右上角的「查原文」。</p>
     <div class="chips" id="chips">
@@ -155,6 +164,14 @@
     try { code = localStorage.getItem("code") || ""; } catch {}
     const openBook = document.getElementById("openBook");
     const dialog = document.getElementById("lookupBox");
+    const citationBox = document.getElementById("citationBox");
+    // Source cards work even when the optional inline view cannot load.
+    const citedReader = import("./cited-reader.mjs")
+      .then(({ createCitedReader }) => createCitedReader(() => ({ code, loginVersion }), rejectCode))
+      .catch(() => null);
+    const citations = Promise.all([import("./citations.mjs"), citedReader])
+      .then(([{ createCitations }, read]) => read && createCitations(citationBox, read, () => Boolean(code)))
+      .catch(() => null);
     let reader, pendingLookup, lastQuestion = "";
     function closeReader() {
       reader?.reset();
@@ -166,9 +183,11 @@
       // A reader and a chat request can overlap. Recover only the text,
       // never resubmit either request after a new sign-in.
       loginVersion++;
+      if (citationBox.open) citationBox.close();
       if (dialog.open) pendingLookup = reader.draft;
       closeReader();
-      try { localStorage.removeItem("code"); } catch {}
+      // Another tab may have signed in while this request was in flight.
+      try { if (localStorage.getItem("code") === code) localStorage.removeItem("code"); } catch {}
       code = "";
       document.getElementById("codeInput").value = "";
       document.getElementById("codeHint").textContent = "口令不对，请再输一次。";
@@ -265,16 +284,24 @@
     }
 
     const nearEnd = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
-    async function showSources(answer, response, version) {
+    async function showSources(message, answer, response, version) {
       const slot = document.createElement("div");
       chat.appendChild(slot);
       try {
         const view = await sourcesView;
-        const panel = view.sourcePanel(answer, response.headers.get("X-Sources"), version);
+        const header = response.headers.get("X-Sources");
+        const panel = view.sourcePanel(answer, header, version, async (source, edition) => {
+          const read = await citedReader;
+          if (!read) throw new Error("Reader unavailable");
+          return read(source, edition);
+        });
         const follow = slot === chat.lastElementChild && nearEnd();
         slot.replaceWith(panel);
         // Keep the answer visible even when it cites many long titles.
         if (follow) chat.scrollTop += Math.min(panel.offsetHeight + 20, chat.clientHeight / 3);
+        // Link only a completed turn. If optional decoration fails, the answer
+        // and the full source list are already visible.
+        (await citations)?.link(message, answer, header, version);
       } catch {
         slot.className = "sources";
         slot.textContent = "暂时无法显示来源，请稍后刷新页面再试。";
@@ -387,7 +414,7 @@
         if (request.signal.aborted) throw new Error();
         history.push({ role: "user", content: q }, { role: "assistant", content: text });
 
-        void showSources(text, res, ver);
+        void showSources(ai, text, res, ver);
       } catch (err) {
         ai.className = "msg ai error";
         ai.setAttribute("role", "alert");

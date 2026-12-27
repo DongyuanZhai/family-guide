@@ -1,0 +1,76 @@
+.msg .citation-link {
+  font: inherit;
+  color: var(--book-mark);
+  background: var(--book-tint);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .18em;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  max-width: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow-wrap: anywhere;
+}
+.msg .citation-link:focus-visible, #citationBox :focus-visible {
+  outline: 3px solid var(--book-mark);
+  outline-offset: 2px;
+}
+#citationBox {
+  width: min(100%, 600px);
+  max-width: 100%;
+  max-height: 88vh;
+  max-height: 88dvh;
+  margin: auto;
+  padding: 0;
+  background: var(--book-paper);
+  color: var(--book-text);
+  border: 1px solid var(--book-line);
+  border-radius: 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+#citationBox::backdrop { background: rgb(12 12 10 / 56%); }
+@media (max-width: 640px) {
+  #citationBox { margin-bottom: 0; border-radius: 22px 22px 0 0; border-width: 1px 0 0; }
+}
+.citation-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--book-line);
+  padding: 8px 20px;
+  position: sticky;
+  top: 0;
+  background: var(--book-paper);
+  font-size: 17px;
+}
+.citation-back {
+  background: transparent;
+  color: var(--book-mark);
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  min-height: 46px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.citation-body { padding: 22px 20px calc(20px + env(safe-area-inset-bottom)); }
+.citation-body h2 { font-size: 1.15em; margin: 6px 0 16px; line-height: 1.5; }
+.citation-body p { margin: 0 0 12px; white-space: pre-line; }
+.citation-body .citation-label { font-size: 16px; font-weight: 600; color: var(--book-mark); margin: 0; }
+.citation-body .source-note { display: block; color: var(--book-flag); margin: 0 0 10px; }
+.citation-body .citation-meta { font-size: 15px; color: var(--book-soft); }
+.citation-body details { font-size: 17px; border-top: 1px solid var(--book-line); }
+.citation-body summary, .citation-body a {
+  color: var(--book-mark);
+  font-size: 17px;
+  min-height: 46px;
+  padding: 9px 0;
+  cursor: pointer;
+}
+.citation-body a { display: inline-block; text-underline-offset: 3px; }
