@@ -2,7 +2,7 @@
 import { appendChapter, chapterUrl, tag } from "./sources.mjs";
 import { referenceFor } from "./reference.mjs";
 
-class InvalidCode extends Error {}
+export class InvalidCode extends Error {}
 
 export async function requestSearch(question, signal, code) {
   const response = await fetch("/api/search", {
