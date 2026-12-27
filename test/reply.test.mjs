@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { onRequestPost } from "../functions/api/ask.js";
+
+import { sourcePanel } from "../public/sources.mjs";
+import { mountLookup, requestSearch } from "../public/lookup.mjs";
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const script = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
+  .replace('import("./sources.mjs")', 'Promise.resolve(view)')
+  .replace('import("./lookup.mjs")', 'Promise.resolve(lookupView)');
+const frame = data => "data: " + JSON.stringify(data) + "\n\n";
+const delta = (content, finish_reason) => frame({ choices: [{ delta: { content }, finish_reason }] });
+const end = "data: [DONE]";
+const ok = delta("收到。", "stop") + end;
+const secret = "DO_NOT_DISPLAY";
+const headers = { "Content-Type": "text/event-stream", "X-Book-Version": "9c131a5 test",
+  "X-Sources": encodeURIComponent(JSON.stringify([
+    { label: "第 1 节第 1 条", title: "例子", url: "https://github.com/example/book/blob/main/1.md" },
+  ])) };
+const stream = body => new Response(body, { headers });
+
+function element() {
+  return {
+    value: "", style: {}, classList: new Set(), children: [], scrollHeight: 10,
+    innerHTML: "", className: "",
+    set textContent(text) { this.innerHTML = text; }, get textContent() { return this.innerHTML + this.children.map(child => child.textContent).join(""); },
+    addEventListener(name, fn) { this[name === "close" ? "onclose" : name] = fn; },
+    setAttribute(key, value) { this[key] = value; },
+    appendChild(child) { this.children.push(child); },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    replaceWith(node) { this.children = [node]; },
+    remove() {},
+  };
+}
+
+// Submit through the actual page handlers. Observe the next request, not a copy of history.
+function page(fetchNext, clock = globalThis) {
+  const nodes = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(m => [m[1], element()]));
+  for (const node of Object.values(nodes)) node.classList.remove = node.classList.delete;
+  const requests = [], storage = new Map([["code", "demo"]]);
+  const { chat, form, gate, input } = nodes;
+  gate.classList.add("hidden");
+  runInNewContext(script, {
+    document: { getElementById: id => nodes[id], querySelector: () => null, createElement: element },
+    localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v),
+      removeItem: k => storage.delete(k) },
+    TextDecoder, AbortController, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+    lookupView: { requestSearch, mountLookup(...args) {
+      globalThis.document = { createElement: element };
+      try { return mountLookup(...args); } finally { delete globalThis.document; }
+    } },
+    view: { sourcePanel(...args) {
+      globalThis.document = { createElement: element };
+      try { return sourcePanel(...args); } finally { delete globalThis.document; }
+    } },
+    fetch: async (url, init) => {
+      requests.push(JSON.parse(init.body));
+      return fetchNext(url, init);
+    },
+  });
+  function submit(q) {
+    input.value = q;
+    return form.submit({ preventDefault() {} });
+  }
+  return { ...nodes, submit, requests, storage,
+    reply: () => chat.children.findLast(n => n.className.startsWith("msg ai")) };
+}
+
+test("a split Chinese reply renders progressively, accepts usage and commits only at [DONE]", async () => {
+  let controller;
+  const body = new ReadableStream({ start(c) { controller = c; } });
+  const app = page(() => app.requests.length === 1 ? stream(body) : stream(ok));
+  const pending = app.submit("问题");
+  const bytes = Buffer.from(": keepalive\r\n\r\n" + frame({ choices: [{ delta: { role: "assistant" } }] }) +
+    delta("半句").replaceAll("\n", "\r\n"));
+  const cut = bytes.indexOf("半") + 1;
+  controller.enqueue(bytes.subarray(0, cut));
+  controller.enqueue(bytes.subarray(cut));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.send.disabled, true);
+  assert.equal(app.reply().innerHTML, "<p>半句</p>");
+  await app.submit("还在输入");
+  assert.equal(app.requests.length, 1);
+  controller.enqueue(Buffer.from(delta("<补全>", "stop") + frame({ choices: [], usage: { total_tokens: 10 } }) + end + "\n\n"));
+  await pending; // The connection deliberately stays open.
+  assert.equal(app.send.disabled, false);
+  assert.equal(app.input.value, "还在输入");
+  assert.equal(app.reply().innerHTML, "<p>半句&lt;补全&gt;</p>");
+  assert.match(app.chat.children.at(-1).textContent, /第 1 节第 1 条/);
+  assert.match(app.ver.textContent, /9c131a5/);
+  await app.submit("再问");
+  assert.deepEqual(app.requests[1].history, [
+    { role: "user", content: "问题" }, { role: "assistant", content: "半句<补全>" },
+  ]);
+});
+
+test("legacy streams may end without a finish reason or final newline, even with broken source metadata", async () => {
+  const app = page(() => new Response(delta("旧版") + end, { headers: { ...headers, "X-Sources": "%" } }));
+  await app.submit("问题");
+  assert.equal(app.reply().innerHTML, "<p>旧版</p>");
+  assert.match(app.chat.children.at(-1).textContent, /没有收到完整的来源列表/);
+  await app.submit("再问");
+  assert.equal(app.requests[1].history[1].content, "旧版");
+});
+
+test("unfinished or malformed replies never get sources or enter the next turn", async t => {
+  const partial = delta("不完整");
+  const bad = [
+    ["missing [DONE]", delta("不完整", "stop")],
+    ["abrupt EOF", partial],
+    ["length", delta("不完整", "length") + end, /太长/],
+    ["filtered", delta("不完整", "content_filter") + end, /换个问法/],
+    ["provider", partial + frame({ error: { message: secret } }) + end],
+    ["malformed", partial + "data: {" + secret + "\n\n" + end],
+    ["malformed choice", partial + frame({ choices: [{ delta: secret }] }) + end],
+    ["bad content", partial + delta({ text: secret }) + end],
+    ["multiple choices", partial + frame({ choices: [{ delta: {} }, { delta: {} }] }) + end],
+    ["tool call", partial + frame({ choices: [{ delta: { tool_calls: [{}] } }] }) + end],
+    ["refusal", partial + frame({ choices: [{ delta: { refusal: secret } }] }) + end],
+    ["mismatched response", frame({ id: "a", choices: [{ delta: { content: "开始" } }] }) +
+      frame({ id: "b", choices: [{ delta: { content: "另一个" } }] }) + end],
+    ["invalid surrogate", delta("\ud800", "stop") + end],
+    ["invalid UTF-8", Buffer.concat([Buffer.from(partial), Buffer.from([0xff]), Buffer.from(end)])],
+    ["incomplete UTF-8 at EOF", Buffer.concat([Buffer.from(partial), Buffer.from([0xe4])])],
+    ["content after stop", delta("不完整", "stop") + ok],
+    ["empty", delta("  ") + end, /没有收到回答/],
+    ["read failed", new ReadableStream({ start(c) { c.error(new Error(secret)); } })],
+  ];
+  for (const [name, body, notice = /没收全/] of bad) {
+    await t.test(name, async () => {
+      const app = page(() => stream(app.requests.length === 2 ? body : ok));
+      await app.submit("正常");
+      const before = app.chat.children.length;
+      await app.submit("失败");
+      assert.equal(app.chat.children.length, before + 2);
+      assert.equal(app.reply().role, "alert");
+      assert.match(app.reply().textContent, notice);
+      assert.doesNotMatch(app.reply().textContent, /不完整|DO_NOT_DISPLAY/);
+      assert.equal(app.send.disabled, false);
+      assert.equal(app.input.value, "失败");
+      await app.submit("下一个");
+      assert.deepEqual(app.requests[2].history, [
+        { role: "user", content: "正常" }, { role: "assistant", content: "收到。" },
+      ]);
+    });
+  }
+});
+
+test("interrupted streaming preserves the user's new draft and hides transport details", async () => {
+  let controller;
+  const app = page(() => stream(new ReadableStream({ start(c) { controller = c; } })));
+  const first = app.submit("问题");
+  await new Promise(resolve => setImmediate(resolve));
+  app.input.value = "新草稿";
+  controller.error(new Error(secret));
+  await first;
+  assert.equal(app.input.value, "新草稿");
+  assert.match(app.reply().textContent, /没收全/);
+  assert.ok(!app.reply().textContent.includes(secret));
+});
+
+// Expire only the current idle timer without a real two-minute wait.
+function idleClock() {
+  let current;
+  return {
+    setTimeout(fn, ms) {
+      assert.equal(ms, 120_000);
+      assert.equal(current, undefined);
+      return current = fn;
+    },
+    clearTimeout(id) { if (id === current) current = undefined; },
+    get pending() { return current; },
+    expire() {
+      assert.equal(typeof current, "function");
+      const fn = current;
+      current = undefined;
+      fn();
+    },
+  };
+}
+
+test("a request stalled before headers unlocks the form without sending twice", async () => {
+  const clock = idleClock();
+  const app = page((url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(new Error(secret)), { once: true });
+  }), clock);
+  const pending = app.submit("等不到回应");
+  clock.expire();
+  await pending;
+  assert.equal(app.send.disabled, false);
+  assert.equal(app.input.value, "等不到回应");
+  assert.equal(app.reply().textContent, "等待回答超时，请重新发送问题。用这个问题查原文");
+  assert.equal(app.requests.length, 1);
+  assert.equal(clock.pending, undefined);
+});
+
+test("a stalled stream discards partial text, keeps a new draft and ignores keepalives", async () => {
+  const clock = idleClock();
+  let controller;
+  const app = page((url, { signal }) => app.requests.length === 2 ?
+    stream(new ReadableStream({ start(c) {
+      controller = c;
+      signal.addEventListener("abort", () => c.error(new Error(secret)), { once: true });
+    } })) : stream(ok), clock);
+  await app.submit("上一问");
+  const pending = app.submit("卡住了");
+  controller.enqueue(Buffer.from(delta("还没有答完")));
+  await new Promise(resolve => setImmediate(resolve));
+  const last = clock.pending;
+  controller.enqueue(Buffer.from(": keepalive\n\n" + delta(" ")));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(clock.pending, last);
+  app.input.value = "下一问";
+  clock.expire();
+  await pending;
+  assert.equal(app.send.disabled, false);
+  assert.equal(app.reply().textContent, "等待回答超时，请重新发送问题。用这个问题查原文");
+  assert.equal(app.input.value, "下一问");
+  assert.equal(app.requests.length, 2);
+  await app.submit(app.input.value);
+  assert.deepEqual(app.requests[2].history, [
+    { role: "user", content: "上一问" }, { role: "assistant", content: "收到。" },
+  ]);
+  assert.equal(clock.pending, undefined);
+});
+
+test("headers and visible progress renew the timeout and completion cancels it", async () => {
+  const clock = idleClock();
+  let controller;
+  const app = page(() => stream(new ReadableStream({ start(c) { controller = c; } })), clock);
+  const pending = app.submit("慢慢回答");
+  let previous = clock.pending;
+  for (const part of ["", "收到", "了。"]) {
+    if (part) controller.enqueue(Buffer.from(delta(part)));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof clock.pending, "function");
+    assert.notEqual(clock.pending, previous);
+    previous = clock.pending;
+  }
+  controller.enqueue(Buffer.from(end + "\n\n"));
+  await pending;
+  assert.equal(app.reply().innerHTML, "<p>收到了。</p>");
+  assert.equal(app.requests.length, 1);
+  assert.equal(clock.pending, undefined);
+});
+
+for (const stage of ["editing", "signing in", "signed in"]) {
+  test("a late chat rejection preserves the reader while " + stage, async t => {
+    const denied = () => new Response(null, { status: 401 });
+    const lookup = t.mock.method(globalThis, "fetch", async () => denied());
+    let complete;
+    const app = page(() => new Promise(resolve => { complete = resolve; }), { setTimeout() {}, clearTimeout() {} });
+    const chat = app.submit("聊天中的问题");
+    app.input.value = "下一轮的草稿";
+    await app.openBook.onclick();
+    assert.equal(app.lookupBox.open, true);
+    const form = app.lookup.children.find(el => el.className === "book-form");
+    const field = form.children[0];
+    field.value = "查书的另一句话";
+    const signIn = () => {
+      app.codeInput.value = "renewed";
+      app.codeBtn.onclick();
+    };
+    if (stage !== "editing") {
+      await form.onsubmit({ preventDefault() {} });
+      assert.equal(app.lookupBox.open, false);
+      assert.equal(app.gate.classList.has("hidden"), false);
+      if (stage === "signed in") signIn();
+      else app.codeInput.value = "ren";
+    }
+    complete(denied());
+    await chat;
+    if (stage === "signing in") assert.equal(app.codeInput.value, "ren");
+    if (stage !== "signed in") signIn();
+    assert.equal(app.storage.get("code"), "renewed");
+    assert.equal(app.lookupBox.open, true);
+    assert.equal(field.value, "查书的另一句话");
+    assert.equal(app.input.value, "下一轮的草稿");
+    assert.equal(app.gate.classList.has("hidden"), true);
+    assert.equal(app.requests.length, 1);
+    assert.equal(lookup.mock.callCount(), stage === "editing" ? 0 : 1);
+    if (stage === "signed in") assert.doesNotMatch(app.reply().textContent, /请重新输入口令/);
+  });
+}
+
+test("a rejected code can be replaced, and a provider error never exposes its body", async t => {
+  const requestBodies = [];
+  const handler = (url, init) => onRequestPost({
+    request: new Request("https://example.invalid" + url, init),
+    env: { ACCESS_CODE: "new", DEEPSEEK_API_KEY: "unused", RETRIEVAL_MODE: "bm25",
+      ASSETS: { fetch: async url => url.pathname === "/entries.json" ?
+        Response.json({ entries: [{ title: "问题", id: "1-1", sec: 1, num: 1, file: "1.md" }] }) :
+        new Response(null, { status: 404 }) } },
+  });
+  const stub = t.mock.method(globalThis, "fetch", async () => new Response(secret, { status: 401 }));
+  const app = page(async (url, init) => {
+    const res = await handler(url, init);
+    requestBodies.push([res.status, await res.clone().text()]);
+    return res;
+  });
+  await app.submit("问题");
+  assert.equal(stub.mock.callCount(), 0);
+  assert.equal(app.storage.has("code"), false);
+  assert.equal(app.gate.classList.has("hidden"), false);
+  assert.match(app.codeHint.textContent, /口令不对/);
+  app.codeInput.value = "new";
+  app.codeBtn.onclick();
+  assert.equal(app.gate.classList.has("hidden"), true);
+  await app.submit(app.input.value);
+  assert.equal(stub.mock.callCount(), 1);
+  assert.deepEqual(requestBodies.map(([status]) => status), [401, 502]);
+  assert.ok(!JSON.stringify(requestBodies).includes(secret));
+  assert.equal(app.requests[1].code, "new");
+  assert.deepEqual(app.requests[1].history, []);
+  assert.match(app.reply().textContent, /稍后再试/);
+  assert.equal(app.storage.get("code"), "new");
+  stub.mock.mockImplementation(async () => { throw new Error(secret); });
+  await app.submit("再试");
+  assert.equal(requestBodies[2][0], 502);
+  assert.ok(!requestBodies[2][1].includes(secret));
+  assert.equal(stub.mock.callCount(), 2);
+  await app.submit("字".repeat(501));
+  assert.match(app.reply().textContent, /500 字/);
+  assert.equal(stub.mock.callCount(), 2);
+});

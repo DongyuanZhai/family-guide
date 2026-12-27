@@ -4,12 +4,13 @@
 // 大模型的密钥只存在 Cloudflare 的环境变量里，网页上拿不到。
 //
 // 环境变量（在 Cloudflare Pages 的 Settings -> Variables and Secrets 里设置）：
-//   DEEPSEEK_API_KEY  必填，DeepSeek 的密钥
+//   DEEPSEEK_API_KEY  回答问题时需要，单独查书无需配置
 //   ACCESS_CODE       必填，家人打开网页时要输的口令，防止别人用你的额度
-//   MODEL             可选，默认 deepseek-chat
+//   MODEL             可选，官方端点默认 deepseek-flash，其他端点默认 deepseek-chat
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
 //   RETRIEVAL_MODE   可选，设为 bm25 可关闭向量检索
 import { loadStore } from "../../lib/store.mjs";
+import { sourceFor } from "../../lib/source-search.mjs";
 import { retrieve } from "../../lib/retrieval.mjs";
 
 // ---------- 回答规则（改编自作者的 SKILL.md，给长辈看的版本） ----------
@@ -110,32 +111,33 @@ export async function onRequestPost({ request, env }) {
     },
   ];
 
-  const upstream = await fetch(env.UPSTREAM_URL || "https://api.deepseek.com/chat/completions", {
+  const endpoint = env.UPSTREAM_URL || "https://api.deepseek.com/chat/completions";
+  // 只调整官方接口的默认值。显式选定的模型和第三方兼容接口保留原来的参数。
+  const useFlash = !env.MODEL && /^https:\/\/api\.deepseek\.com\/(?:v1\/)?chat\/completions\/?$/.test(endpoint);
+  const upstream = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
     },
     body: JSON.stringify({
-      model: env.MODEL || "deepseek-chat",
+      model: env.MODEL || (useFlash ? "deepseek-flash" : "deepseek-chat"),
+      ...(useFlash && { thinking: { type: "disabled" } }),
       messages,
       stream: true,
       temperature: 0.3,
       max_tokens: 1500,
     }),
-  });
+  }).catch(() => null);
 
-  if (!upstream.ok) {
-    const detail = await upstream.text();
-    return json({ error: `模型接口返回 ${upstream.status}`, detail: detail.slice(0, 300) }, 502);
+  if (!upstream?.ok || !upstream.body) {
+    // The provider's error body can contain request data. Keep it off the client.
+    await upstream?.body?.cancel().catch(() => {});
+    return json({ error: "暂时无法回答，请稍后再试。" }, 502);
   }
 
-  // 把查到的条目列表放在响应头里，网页上可以展示「本次参考了哪些条目」
-  const sources = hits.map((e) => ({
-    label: `第 ${e.sec} 节第 ${e.num} 条`,
-    title: e.title,
-    url: `https://github.com/eternity4719/HowToLiveBetter/blob/main/${e.file}`,
-  }));
+  // 使用检索时的书版本，避免更新后相同编号指向另一条内容。
+  const sources = hits.map(e => sourceFor(e, store.meta.commit));
 
   return new Response(upstream.body, {
     headers: {
