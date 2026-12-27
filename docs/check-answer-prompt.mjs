@@ -56,6 +56,17 @@ try {
 // The first digest was calculated independently from the old requests.
 assert.equal(hash(userMessages), "0be9cfd70f9f511f29ba3363a55f898ac8bbfa17e63b25e721db5f88b3fab570",
   "Questions or passages changed. Use the original book and indexes.");
-assert.equal(hash(requests), "84d8eff0e1b7fa9bd4f1cb9ffea97dde12516bb8fd6bcdfba0515ca857273d15",
-  "The prompt or generation options differ from the tested version.");
-console.log("8 frozen payloads, 96 source positions, no provider requests.");
+// The follow-up inserts a paragraph into the system message. Recover the
+// eight earlier requests independently of the two new ones. Never submit them.
+const prior = requests.map(([n, body]) => {
+  const payload = JSON.parse(body);
+  const system = payload.messages[0];
+  system.content = system.content.replace(/\n压缩回答时，[\s\S]*?(?=- 发出前默查)/u, "");
+  return [n, JSON.stringify(payload)];
+});
+assert.equal(hash(prior), "84d8eff0e1b7fa9bd4f1cb9ffea97dde12516bb8fd6bcdfba0515ca857273d15",
+  "Could not recover the previous eight requests.");
+const pair = requests.filter(([n]) => n === 1 || n === 7);
+assert.equal(hash(pair), "0454f5a5f52368c25063e335ee7a2454834c2feeae4eb5af19d593a40baef4af",
+  "The follow-up prompt or generation options changed.");
+console.log("8 original payloads, 96 source positions, 2 follow-up payloads, no provider requests.");
