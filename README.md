@@ -1,6 +1,6 @@
 # Family Guide · 生活顾问
 
-I built this mobile web app for my parents. They can ask an everyday question in Chinese and open the book entries behind the answer. Retrieval runs inside a Cloudflare Pages Function. Only the answer step calls DeepSeek.
+I built this mobile app for my parents. They can ask a question in Chinese, check the passages behind an answer or search the book directly with **查原文**. Search runs inside a Cloudflare Pages Function. Only the answer step calls DeepSeek.
 
 [Retrieval results](docs/retrieval.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
 
@@ -15,55 +15,73 @@ The speaker keeps promising three days for a task that takes more than a week. E
 | 时间 (“time”) | 279 of 785 | 22 | 7 |
 | 工期 (“project duration”) | 2 of 785 | 1 | 1 |
 
-On **20 held-out conversational questions**, the intended entry reached the top three **8 times** with hybrid retrieval, up from **3** with BM25. It reached the top 12 in **9 cases**, up from **8**. Most of the gain came from reordering results. These are synthetic retrieval tests with one target per question. [See the misses, direct questions and evaluation method](docs/retrieval.md).
+## Does the app find the right passage?
+
+I tested the [book search endpoint](functions/api/search.js) on **64 entries** from 26 chapters. Two AI writers each covered half the entries, writing a conversational question and a short query for each one. The rows below use the same targets. Each cell counts how often the intended passage appeared at the stated rank or higher.
+
+| Query style | Search | First | Top 3 | Top 12 |
+| --- | --- | ---: | ---: | ---: |
+| Conversational | BM25 | 38 | 45 | 52 |
+| Conversational | BM25 + Model2Vec | 39 | 48 | **57** |
+| Short | BM25 | **46** | 55 | 59 |
+| Short | BM25 + Model2Vec | 43 | 56 | **62** |
+
+Hybrid search brought five more conversational targets and three more short-query targets into the top 12, with no losses at that cutoff. For short queries, hybrid search moved four first-place targets down to second or third and moved one up to first. Readers can switch to **关键词匹配** to see the strongest three keyword matches in their original order.
+
+The [synthetic examples](docs/reader-cases.json) draw on titles and descriptions from [book revision 9c131a5](https://github.com/eternity4719/HowToLiveBetter/tree/9c131a544024b9b9592e4ab87d51cc0b8b5a054a). I sampled across chapters from the 112 entries left after earlier evaluations and exclusions. Each query has one assigned target. Other passages may also be useful. The check measures retrieval only. [Earlier 20-question check and misses](docs/retrieval.md).
 
 ## From a question to a source
 
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
 2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches use the last user question to retain context.
 3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. A full title match takes priority. If the vector files are missing, damaged or stale, keyword retrieval still works.
-4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The source list shows retrieved candidates. Check the original text before relying on an answer.
+4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The reader opens passages from the same edition and flags numbers missing from the search results. A matching number alone cannot establish that a passage supports the answer.
+5. **Recover from an interruption.** If the reply breaks off or stalls for two minutes, the page keeps the draft and leaves the incomplete reply out of chat history. Readers can look up the question without retrying the answer.
 
 ## Try retrieval locally
 
-With Node.js 22 or newer, run these commands from a clone. The first two work offline with the included book and indexes. No npm install, family access code or API key is needed.
+With Node.js 22 or newer, run these commands in this branch. They work offline with the included book and indexes. No npm install, family access code or API key is needed.
 
 ```sh
 node scripts/search.mjs "租房押金怎么退"
 node --test
-node docs/check-retrieval.mjs --snapshot
+node docs/check-reader.mjs
 ```
 
-The last command downloads the pinned public book snapshot to [reproduce the comparison](docs/retrieval.md#reproduce-the-check). A weekly refresh may change entry IDs in the live book.
+Add `--json` to the last command to inspect both ordered lists for each question. It checks the book fingerprint because weekly refreshes can change entry IDs. Use this revision and its matching indexes to reproduce the table. The [earlier check](docs/retrieval.md#reproduce-the-check) downloads a separate snapshot.
 
 ## 中文使用与部署
 
 这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答下方能展开本次检索到的条目，点开章节链接就能回到原书核对。家庭服务需要口令，公开示例只使用虚构问题。
 
+### 只想查原文
+
+点右上角的「查原文」，输入关键词或一句话。已有聊天草稿时，页面会把它带入查书框，方便修改。打开窗口不会发送内容。点「查找」或一道例题才会搜索。模型回答中断时，也可以直接点「用这个问题查原文」。
+
+「全部结果」先列出最多 12 条检索结果，再补上尚未出现的关键词前 3 条。「关键词匹配」只看这 3 条以内的结果。点开条目可看正文、原书备注和证据等级。查书不会改变聊天草稿、历史或发给回答模型的条目。
+
+网站查书需要连接本站并输入家庭口令。[查书接口](functions/api/search.js)只接收当前搜索词和口令，使用随网站部署的书库和索引，不调用外部模型。打开原书章节链接会访问 GitHub。
+
 ### 在本地运行
 
-安装 Git 和 Node.js 22 或更高版本。仓库已包含条目库，第一次运行不用重新生成。
+下载当前分支的源码，进入包含 `public`、`functions` 和 `scripts` 的项目根目录。安装 Node.js 22 或更高版本。条目库和检索索引已随项目提供。
 
-```sh
-git clone https://github.com/DongyuanZhai/family-guide.git
-cd family-guide
-```
+输入 `node scripts/search.mjs "租房押金怎么退"` 可以在本地查看每条结果的关键词排名、向量排名和最终排名。用 `RETRIEVAL_MODE=bm25 node scripts/search.mjs "租房押金怎么退"` 对照原来的检索方式。要复现上表的 64 组题目，可运行 `node docs/check-reader.mjs`，该命令使用本地书库，不调用回答模型。
 
-输入 `node scripts/search.mjs "租房押金怎么退"` 可以在本地查看每条结果的关键词排名、向量排名和最终排名。用 `RETRIEVAL_MODE=bm25 node scripts/search.mjs "租房押金怎么退"` 对照原来的检索方式。复现实验用 `node docs/check-retrieval.mjs --snapshot`，它只下载固定版本的公开条目库，不调用回答模型。
-
-要体验完整问答，请在项目根目录创建 `.dev.vars`，填入你自己的 [DeepSeek API 密钥](https://platform.deepseek.com/) 和单独设置的访问口令。
+请在项目根目录创建 `.dev.vars`。只查原文时填入自己设置的 `ACCESS_CODE` 即可。要体验完整问答，再添加 [DeepSeek API 密钥](https://platform.deepseek.com/)。
 
 ```dotenv
-DEEPSEEK_API_KEY="替换为自己的 API 密钥"
 ACCESS_CODE="替换为自己的访问口令"
+# 仅问答需要
+# DEEPSEEK_API_KEY="替换为自己的 API 密钥"
 ```
 
 `.dev.vars` 已列入 [忽略清单](.gitignore)，请勿提交。运行 `npx wrangler pages dev public`，打开终端给出的本地网址，输入口令后提问。完整问答会使用你的模型额度。详见 [Cloudflare 本地开发说明](https://developers.cloudflare.com/pages/functions/local-development/)。
 
 ### 部署自己的家庭版本
 
-1. 将项目复制到你自己的 GitHub 仓库。在 [Cloudflare Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/) 中导入该仓库，选择主分支。静态文件目录填写 `public`，无需前端构建步骤。
-2. 在项目的 [Variables and Secrets](https://developers.cloudflare.com/pages/functions/bindings/#secrets) 中将 `DEEPSEEK_API_KEY` 和 `ACCESS_CODE` 设为 Secret，保存并重新部署。可选变量 `MODEL` 和 `UPSTREAM_URL` 用于更换兼容的模型和接口。
+1. 将项目复制到你自己的 GitHub 仓库。在 [Cloudflare Pages](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/) 中导入该仓库，选择含有上述代码的分支。静态文件目录填写 `public`，无需前端构建步骤。
+2. 在项目的 [Variables and Secrets](https://developers.cloudflare.com/pages/functions/bindings/#secrets) 中将 `ACCESS_CODE` 设为 Secret。要启用问答，再将 `DEEPSEEK_API_KEY` 设为 Secret。保存后重新部署。使用官方接口且未指定模型时，代码默认请求 `deepseek-flash` 并关闭思考模式。可用 `MODEL` 和 `UPSTREAM_URL` 显式选择模型和兼容接口。
 3. 用手机打开分配的网址，输入口令。可以从 Safari 的分享菜单或安卓浏览器的菜单添加到主屏幕。更换口令后请重新部署，家人下次提问时需重新输入口令。
 
 ### 检索配置
@@ -71,6 +89,10 @@ ACCESS_CODE="替换为自己的访问口令"
 默认开启混合检索。中文向量模型和两份索引随项目部署，服务器在本地计算向量。无需新密钥、向量数据库或手机端模型下载。模型只处理汉字，英文、数字和缩写由 BM25 匹配。需要切回纯关键词检索时，将 `RETRIEVAL_MODE` 设为 `bm25` 并重新部署。
 
 成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。网页的口令、参考条目和流式回答用法不变。
+
+### 核对回答
+
+回答下方会分开列出回答提到的条目和其他检索结果。提到的编号未出现在本次检索中时，页面会单独提醒。请展开条目核对原文。若回答中断或两分钟没有进展，页面会保留已输入的新草稿，并把不完整的回答排除在后续对话之外。重新发送问题前，请留意再次调用模型可能产生费用。
 
 ### 维护和使用范围
 
