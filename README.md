@@ -2,7 +2,13 @@
 
 I built this mobile app for my parents. They can ask a question in Chinese, tap a citation to check the original passage or search the book directly with **查原文**. A Cloudflare Pages Function combines BM25 and Chinese embeddings. Only the answer step calls DeepSeek.
 
-[Retrieval results](docs/retrieval.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
+[Retrieval results](docs/retrieval.md) · [Short answers](docs/short-answers.md) · [Try your own question](#try-retrieval-locally) · [中文使用与部署](#中文使用与部署)
+
+## Can my parents read the answer on one screen?
+
+My first prompt asked for three to five actions, even when someone wanted a single phrase. The [current prompt](lib/answer.mjs) asks for the answer first, a nearby citation and any conditions that change the advice. Readers can open the original wording and notes. A disputed passage is marked on the citation itself.
+
+In an [eight-question regression check](docs/short-answers.md#what-changed), I kept all 96 passage positions fixed and changed only the system message. The eight replies went from 5,807 to 741 characters in total. All eight answer bubbles fit within one chat viewport at 390 × 844. These questions helped shape the rules. Two short replies still need care with a qualification and a date.
 
 ## How one word changes the ranking
 
@@ -64,6 +70,7 @@ With Node.js 22 or newer, run these commands in this branch. They work offline w
 node scripts/search.mjs "租房押金怎么退"
 node scripts/search.mjs "4-4"
 node --test
+node docs/check-answer-prompt.mjs
 node docs/check-references.mjs
 node docs/check-passages.mjs
 node docs/check-reader.mjs
@@ -74,6 +81,12 @@ node docs/check-reader.mjs
 ## 中文使用与部署
 
 这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答结束后，点蓝色编号就能对照书里怎么说。点「返回回答」可以接着看，刚写的草稿也会保留。家庭服务需要口令，上图使用预写的演示回答。
+
+### 回答有多长
+
+普通问题尽量用一到三句话答清楚，保留例外和适用条件。书摘不足时直接说明缺了什么。原书标为「有争议」或「待核实」的编号会显示提醒，点开后可直接阅读备注。部分以年份开头的条目会在来源卡片标出原文提到的年份。
+
+[八道模拟题的新旧回答对照](docs/short-answers.md#what-changed)记录了变化和仍需核对的地方。运行 `node docs/check-answer-prompt.mjs` 可以离线检查发送给模型的提问、书摘和提示词是否与这次测试一致。
 
 ### 只想查原文
 
