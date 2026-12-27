@@ -5,6 +5,7 @@ import { onRequestPost as search } from "../functions/api/search.js";
 import { localStore } from "../scripts/local-store.mjs";
 import { retrieve } from "../lib/retrieval.mjs";
 import { searchBook, readingResults } from "../lib/source-search.mjs";
+import { checkResults } from "../public/lookup.mjs";
 
 const code = "demo";
 const url = "https://example.invalid/api/search";
@@ -49,6 +50,20 @@ test("keyword results supplement the reader without displacing any of the twelve
   const overlap = readingResults({ commit: "invalid", builtAt: "today" }, { hits, lexical: hits, mode: "bm25" });
   assert.deepEqual(labels(overlap.results), labels(hits));
   assert(overlap.results.every(e => e.url === null));
+});
+
+test("a keyword-only thirteenth row is readable but stays outside the model's twelve slots", async t => {
+  const store = await localStore();
+  if (store.meta.commit !== "9c131a5") return t.skip("Fixture is specific to the original book.");
+  // Selected to exercise the cutoff. No claim about the relevance of the additional entry.
+  const q = "残疾补助费";
+  const { hits } = retrieve(store, q);
+  const { results, keywords } = checkResults(searchBook(store, q));
+  assert.equal(hits.length, 12);
+  assert.equal(results.length, 13);
+  assert.deepEqual(labels(results.slice(0, 12)), labels(hits));
+  assert.equal(results[12].id, "19-15");
+  assert.equal(keywords[2], results[12]);
 });
 
 test("search uses only local assets, even with external backends configured, and ignores chat state", async t => {

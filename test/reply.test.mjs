@@ -34,6 +34,7 @@ function element() {
     replaceChildren(...nodes) { this.children = nodes; },
     showModal() { this.open = true; },
     close() { this.open = false; },
+    click() { this.onclick(); },
     replaceWith(node) { this.children = [node]; },
     remove() {},
   };
@@ -248,6 +249,24 @@ test("headers and visible progress renew the timeout and completion cancels it",
   assert.equal(app.reply().innerHTML, "<p>收到了。</p>");
   assert.equal(app.requests.length, 1);
   assert.equal(clock.pending, undefined);
+});
+
+test("a restored multiline question is resized, and confirming Chinese text never submits the code", async () => {
+  const app = page(async () => new Response(null, { status: 401 }));
+  app.input.scrollHeight = 112;
+  const draft = "这是一段跨行的问题\n我还想继续输入。";
+  await app.submit(draft);
+  assert.equal(app.input.value, draft);
+  assert.equal(app.input.style.height, "114px");
+  app.input.scrollHeight = 208;
+  app.input.input();
+  assert.equal(app.input.style.height, "140px");
+  app.codeInput.value = "new";
+  app.codeInput.keydown({ key: "Enter", isComposing: true });
+  assert.equal(app.gate.classList.has("hidden"), false);
+  app.codeInput.keydown({ key: "Enter", isComposing: false, preventDefault() {} });
+  assert.equal(app.storage.get("code"), "new");
+  assert.equal(app.requests.length, 1);
 });
 
 for (const stage of ["editing", "signing in", "signed in"]) {
