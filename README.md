@@ -75,7 +75,7 @@ ACCESS_CODE="替换为自己的访问口令"
 ### 维护和使用范围
 
 - [更新任务](.github/workflows/update-book.yml)计划在北京时间每周一凌晨运行。检查自己的仓库是否启用了工作流并允许写回数据。也可以在 Actions 里手动运行 **Update book entries**。
-- 在本地运行 `node scripts/build-entries.mjs` 会拉取原书并重建 `public/entries.json`。已有原书仓库时，可运行 `node scripts/build-entries.mjs /path/to/HowToLiveBetter`。两条命令都会同步生成检索索引。
+- 在本地运行 `node scripts/build-entries.mjs` 拉取原书。已有原书仓库时，可运行 `node scripts/build-entries.mjs /path/to/HowToLiveBetter`。如果提取的条目和索引均未变化，保留上次版本和日期。有缺失或损坏的索引时会重新生成。[更新检查与复现](docs/retrieval.md#weekly-refresh)。
 - 如果手动更新了 `public/entries.json`，请运行 `node scripts/build-index.mjs`，再用 `node scripts/build-index.mjs --check` 核对。将条目库、`public/bm25.bin` 和 `public/entry-vectors.bin` 一起提交。
 - 模型会收到当前问题、部分对话历史和检索内容。请勿输入敏感个人信息。引用可能有误，重要事项请核对原文并咨询相关专业人士。
 

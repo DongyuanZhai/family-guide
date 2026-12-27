@@ -6,66 +6,44 @@
 //
 // 不依赖任何 npm 包，Node 22 以上即可。
 
-import { buildFiles } from "./build-index.mjs";
-import { execSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { buildFiles, indexesCurrent } from "./build-index.mjs";
+import { checkRules, scoreEntry } from "./book-rules.mjs";
+import { execFileSync } from "node:child_process";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = "https://github.com/eternity4719/HowToLiveBetter.git";
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "entries.json");
 
-// 1. 拿到书
-let root = process.argv[2];
-if (!root) {
-  root = mkdtempSync(join(tmpdir(), "hltb-"));
-  console.log("克隆最新正文到", root);
-  execSync(`git clone -q --depth 1 ${REPO} "${root}"`, { stdio: "inherit" });
-}
-if (!existsSync(join(root, "book"))) {
-  console.error("找不到 book/ 目录，路径不对：", root);
-  process.exit(1);
+function textFile(path) {
+  if (!lstatSync(path).isFile()) throw new Error("Expected a regular book file " + path);
+  return readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 }
 
-// 2. 从 index.html 里抠出性价比算法，不自己重写，作者改了这里会自动跟上
-const html = readFileSync(join(root, "index.html"), "utf8");
-const costLine = html.match(/const COST_W = (\{.*?\});/);
-const ratioLine = html.match(/e\.ratio = ([\s\S]*?);\s*\n/);
-if (!costLine || !ratioLine) {
-  console.error("index.html 里找不到 COST_W 或 e.ratio，作者可能改了写法，请检查");
-  process.exit(1);
-}
-const COST_W = new Function(`return ${costLine[1]}`)();
-const ratioOf = new Function("e", `return ${ratioLine[1]}`);
-
-// 3. README 里「这本书想回答的问题」那张表，给每一节配一句提示，检索时用
-const readme = readFileSync(join(root, "README.md"), "utf8");
-const secHint = {};
-for (const m of readme.matchAll(/^\| (.+?) \| \[(\d+)\. .+?\]\(book\/.+?\) \|$/gm)) {
-  secHint[Number(m[2])] = m[1];
-}
-
-// 4. 逐节、逐条解析
 const FIELDS = { 成本: "cost", 说人话: "human", 收益: "gain", 证据等级: "grade", 来源: "src", 备注: "note" };
-const entries = [];
 
-for (const file of readdirSync(join(root, "book")).filter((f) => f.endsWith(".md")).sort()) {
-  const text = readFileSync(join(root, "book", file), "utf8");
+function parseChapter(file, text, hints) {
+  const entries = [];
   const secMatch = text.match(/^# (\d+)\. (.+)$/m);
-  if (!secMatch) continue;
+  if (!secMatch) throw new Error("Missing chapter heading in " + file);
   const sec = Number(secMatch[1]);
   const secTitle = secMatch[2].trim();
+  const hint = hints.get(sec);
+  if (!hint || hint.file !== file) throw new Error("Unexpected chapter " + file);
+  hints.delete(sec);
 
   // 按 "### N. 标题" 切块
   const blocks = text.split(/^(?=### \d+\. )/m).slice(1);
+  if (!blocks.length) throw new Error("Empty chapter " + file);
   for (const block of blocks) {
     const lines = block.split("\n");
     const head = lines[0].match(/^### (\d+)\. (.+)$/);
-    if (!head) continue;
+    if (!head) throw new Error("Invalid entry heading in " + file);
     const e = {
       id: `${sec}-${Number(head[1])}`,
-      sec, secTitle, secHint: secHint[sec] || "",
+      sec, secTitle, secHint: hint.text,
       num: Number(head[1]),
       title: head[2].trim(),
       money: "", time: "", will: "", level: "", scope: "",
@@ -91,24 +69,89 @@ for (const file of readdirSync(join(root, "book")).filter((f) => f.endsWith(".md
       const field = line.match(/^- (成本|说人话|收益|证据等级|来源|备注)[：:]\s*(.*)$/);
       if (field) {
         current = FIELDS[field[1]];
+        if (e[current]) throw new Error("Duplicate " + current + " in " + e.id);
         e[current] = field[2];
       } else if (current && line.trim()) {
         e[current] += "\n" + line; // 少数条目会换行续写
       }
     }
 
-    e.cs = (COST_W.money[e.money] ?? 0) + (COST_W.time[e.time] ?? 0) + (COST_W.will[e.will] ?? 0);
-    e.ratio = ratioOf(e);
+    for (const field of ["title", "scope", "cost", "human", "gain", "grade", "src"]) {
+      if (!e[field]?.trim()) throw new Error("Missing " + field + " in " + e.id);
+    }
+    Object.assign(e, scoreEntry(e));
     e.dispute = /^争议/.test(e.note);
     e.todo = /待核实|TODO/.test(e.src + e.gain + e.note + e.cost);
     entries.push(e);
   }
+  return entries;
 }
 
-// 5. 记录这份数据是哪个版本的书
-const commit = execSync("git rev-parse --short HEAD", { cwd: root }).toString().trim();
-const built = { commit, builtAt: new Date().toISOString().slice(0, 10), count: entries.length, entries };
-const book = Buffer.from(JSON.stringify(built));
-await buildFiles(book);
-writeFileSync(OUT, book);
-console.log(`写入 ${OUT}：${entries.length} 条，书的版本 ${commit}`);
+// Cross-check the declared count and chapter list before touching any output.
+export function parseEntries(readme, chapters) {
+  const expected = Number(readme.match(/^(\d+) 条建议/m)?.[1]);
+  if (!expected) throw new Error("Missing entry count in the guide README");
+  const hints = new Map();
+  for (const [, text, number, file] of readme.matchAll(/^\| (.+?) \| \[(\d+)\. .+?\]\(book\/(.+?)\) \|$/gm)) {
+    const sec = Number(number);
+    if (hints.has(sec)) throw new Error("Duplicate chapter in README " + sec);
+    hints.set(sec, { text, file });
+  }
+  const entries = [];
+  for (const [file, text] of chapters) entries.push(...parseChapter(file, text, hints));
+  if (hints.size) throw new Error("Missing chapter " + [...hints.keys()].join(", "));
+  if (entries.length !== expected) {
+    throw new Error("Parsed " + entries.length + " entries, expected " + expected);
+  }
+  if (new Set(entries.map(e => e.id)).size !== entries.length) throw new Error("Duplicate entry ID");
+  return entries;
+}
+
+// Preserve the original source links, date and exact bytes when only upstream
+// metadata changed. A new date alone would also invalidate both packed indexes.
+export function snapshot(entries, commit, previous, date = new Date()) {
+  if (previous) {
+    let old;
+    try { old = JSON.parse(previous); } catch { /* Rebuild an unreadable local snapshot. */ }
+    if (old && /^[a-f0-9]{7,40}$/.test(old.commit) && /^\d{4}-\d{2}-\d{2}$/.test(old.builtAt) &&
+        old.count === entries.length && JSON.stringify(old.entries) === JSON.stringify(entries)) {
+      return previous;
+    }
+  }
+  const builtAt = date.toISOString().slice(0, 10);
+  return Buffer.from(JSON.stringify({ commit, builtAt, count: entries.length, entries }));
+}
+
+async function refresh(root) {
+  const dir = join(root, "book");
+  if (!lstatSync(dir).isDirectory()) throw new Error("Missing book directory");
+  checkRules(textFile(join(root, "index.html")));
+  const chapters = readdirSync(dir).filter(f => f.endsWith(".md")).sort()
+    .map(file => [file, textFile(join(dir, file))]);
+  const entries = parseEntries(textFile(join(root, "README.md")), chapters);
+  const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  const previous = existsSync(OUT) ? readFileSync(OUT) : null;
+  const book = snapshot(entries, commit, previous);
+  if (book === previous && await indexesCurrent(book)) {
+    console.log("书和两份索引均未变化，保留现有版本。");
+    return;
+  }
+  await buildFiles(book);
+  if (book !== previous) writeFileSync(OUT, book);
+  console.log("检索数据已更新。条目数", entries.length, "原书版本", JSON.parse(book).commit);
+}
+
+async function main(root) {
+  if (root) return refresh(root);
+  const tmp = mkdtempSync(join(tmpdir(), "hltb-"));
+  try {
+    execFileSync("git", ["clone", "-q", "--depth", "1", REPO, tmp], { stdio: "inherit" });
+    await refresh(tmp);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv[2]);
+}

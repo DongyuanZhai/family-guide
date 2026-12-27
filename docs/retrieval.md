@@ -95,7 +95,7 @@ For an arbitrary question against the current book, run `node scripts/search.mjs
 
 ## Rebuild the assets
 
-The weekly book refresh also runs [the index builder](../scripts/build-index.mjs). It needs no network model or embedding key. To rebuild after editing the local book, run `node scripts/build-index.mjs`. Commit the book and both indexes together. The loader verifies the exact book bytes, retrieval format, model and payload checksums before using row positions.
+The weekly book refresh uses [the index builder](../scripts/build-index.mjs) when the contents or indexes change. It needs no network model or embedding key. To rebuild after editing the local book, run `node scripts/build-index.mjs`. Commit the book and both indexes together. The loader verifies the exact book bytes, retrieval format, model and payload checksums before using row positions.
 
 The [pinned Model2Vec weights](https://huggingface.co/Jarbas/m2v-256-bge-large-zh-v1.5/tree/d6077ad77a6beec8b500f1112e9a68c21020fca0) are only needed to reproduce the 1.83 MiB model file. Download `tokenizer.json` and `model.safetensors` from that revision into a **separate** directory. With Node.js 24 or newer, run the converter below. It checks both input SHA-256 digests and retains 7,321 single-character vectors with per-row int8 quantization. The [license](../public/zh-model.LICENSE.txt) travels with the table.
 
@@ -105,3 +105,19 @@ node scripts/build-index.mjs --check
 ```
 
 The generated model SHA-256 is `56037842e97208f5860de4d30cf8096caafb2569d82ae7590cc6444768c568a5`. A different model requires a new checksum and a complete rebuild of the document vectors.
+
+## Weekly refresh
+
+A date-only change to `entries.json` used to invalidate both indexes. The [importer](../scripts/build-entries.mjs) now compares all parsed fields in order, including chapter paths and hints. When they match, it preserves the previous file byte for byte, even across an upstream change to unrelated pages. The displayed revision and date identify the edition serving the reader. A missing or damaged index still triggers a rebuild.
+
+The importer checks the guide's published count, chapter list, entry IDs, required fields and scoring rules before writing. It reads the three upstream scoring expressions as text and uses a [local table](../scripts/book-rules.mjs) for the calculation. If the original format changes, review the upstream diff and update the parser or rules and their [fixtures](../test/book-refresh.test.mjs) together. The upstream code excerpts carry the [original MIT notice](book-code-license.txt).
+
+To check a refresh offline, use a clean local checkout of the guide and a disposable working copy of this project. Run the second command twice. The first run may update the book. The second should leave all three files unchanged.
+
+```sh
+node --test test/book-refresh.test.mjs
+node scripts/build-entries.mjs /path/to/HowToLiveBetter
+node scripts/build-index.mjs --check
+```
+
+Checked on the [785-entry edition](https://github.com/eternity4719/HowToLiveBetter/tree/9c131a544024b9b9592e4ab87d51cc0b8b5a054a) and the [786-entry edition](https://github.com/eternity4719/HowToLiveBetter/tree/f47ddcde08955b6d89d22a3723bab213d01a6082). All 1,571 pairs of cost scores and ratings matched the previous importer. A repeat import preserved the corresponding book and both packed indexes.
