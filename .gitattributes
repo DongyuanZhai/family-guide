@@ -1,2 +1,3 @@
 public/*.bin binary
 public/entries.json -text
+eval/rerank/*.jsonl linguist-generated=true

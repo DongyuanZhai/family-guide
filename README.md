@@ -68,6 +68,10 @@ The [synthetic examples](docs/reader-cases.json) draw on titles and descriptions
 4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The reader opens passages from the same edition and flags numbers missing from the search results. A matching number alone cannot establish that a passage supports the answer.
 5. **Recover from an interruption.** If the reply breaks off or stalls for two minutes, the page keeps the draft and leaves the incomplete reply out of chat history. Readers can look up the question without retrying the answer.
 
+## What happens if a reranker misses a useful passage?
+
+The passage on estimating deadlines starts in **7th** place. Sorting every candidate by BGE pushes it outside the twelve available to the answer model. Taking just the first three BGE suggestions and filling the rest in hybrid order keeps it **10th**. The [paired replay](docs/reranking.md) shows which other questions gain or lose a source. The extra model is off by default.
+
 ## Try retrieval locally
 
 With Node.js 22 or newer, run these commands in this branch. They work offline with the included book and indexes. No npm install, family access code or API key is needed.
@@ -149,6 +153,10 @@ ACCESS_CODE="替换为自己的访问口令"
 默认开启混合检索。中文向量模型和两份索引随项目部署，服务器在本地计算向量。无需新密钥、向量数据库或手机端模型下载。模型只处理汉字，英文、数字和缩写由 BM25 匹配。需要切回纯关键词检索时，将 `RETRIEVAL_MODE` 设为 `bm25` 并重新部署。
 
 成功提问后，可在 `/api/ask` 的响应头查看 `X-Retrieval-Mode`。值为 `hybrid` 表示两路检索已合并，值为 `bm25` 时可查看 `X-Retrieval-Fallback` 区分手动关闭、资源不可用或问题无法生成有效向量。网页的口令、参考条目和流式回答用法不变。
+
+### 可选的重排序
+
+默认沿用本地混合检索。运行 `node eval/rerank/check.mjs` 可以离线对比 284 道模拟题。候选方案先取 BGE 的前三条，再按混合检索顺序补到十二条。查原文不经过重排。启用托管模型会把提问和候选摘要交给额外的服务，可能产生费用。试用前请先看[评测结果与关闭方式](docs/reranking.md)。
 
 ### 核对回答
 

@@ -9,9 +9,10 @@
 //   MODEL             可选，官方端点默认 deepseek-flash，其他端点默认 deepseek-chat
 //   UPSTREAM_URL      可选，默认 https://api.deepseek.com/chat/completions（兼容 OpenAI 格式的接口都能换）
 //   RETRIEVAL_MODE   可选，设为 bm25 可关闭向量检索
+//   RERANKER         可选，仅 bge-guarded 和 AI 绑定同时配置时尝试额外的重排序请求
 import { loadStore } from "../../lib/store.mjs";
 import { prepareAnswer } from "../../lib/answer.mjs";
-import { retrieve } from "../../lib/retrieval.mjs";
+import { rankedSearch } from "../../lib/rerank.mjs";
 
 // ---------- 请求处理 ----------
 
@@ -43,7 +44,9 @@ export async function onRequestPost({ request, env }) {
 
   // 两路检索都保留上一轮提问。历史回答只参与生成。
   const lastUser = history.findLast(m => m?.role === "user" && typeof m.content === "string")?.content.slice(0, 500) || "";
-  const { hits, mode } = retrieve(store, question + " " + lastUser);
+  const { hits, mode, reranker, reason } = await rankedSearch(store, question, lastUser, env, request.signal);
+  // 清空对话或离开页面时，如果已经收到取消信号，就不再开始生成。
+  if (request.signal?.aborted) return new Response(null, { status: 499 });
 
   const { messages, sources } = prepareAnswer({ question, history, hits, revision: store.meta.commit });
 
@@ -80,6 +83,8 @@ export async function onRequestPost({ request, env }) {
       "X-Sources": encodeURIComponent(JSON.stringify(sources)),
       "X-Book-Version": `${store.meta.commit} ${store.meta.builtAt}`,
       "X-Retrieval-Mode": mode,
+      ...(env.RERANKER === "bge-guarded" && { "X-Reranker": reranker }),
+      ...(reason && { "X-Reranker-Fallback": reason }),
       ...(mode === "bm25" && { "X-Retrieval-Fallback": store.fallback || "no-vector" }),
     },
   });
