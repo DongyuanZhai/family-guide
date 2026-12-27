@@ -8,7 +8,9 @@ I built this mobile app for my parents. They can ask a question in Chinese, tap 
 
 My first prompt asked for three to five actions, even when someone wanted a single phrase. The [current prompt](lib/answer.mjs) asks for the answer first, a nearby citation and any conditions that change the advice. Readers can open the original wording and notes. A disputed passage is marked on the citation itself.
 
-In an [eight-question regression check](docs/short-answers.md#what-changed), I kept all 96 passage positions fixed and changed only the system message. The eight replies went from 5,807 to 741 characters in total. All eight answer bubbles fit within one chat viewport at 390 × 844. These questions helped shape the rules. Two short replies still need care with a qualification and a date.
+In an [eight-question regression check](docs/short-answers.md#what-changed), I kept all 96 passage positions fixed and changed only the system message. The eight replies went from 5,807 to 741 characters in total. Two short replies left an important detail unclear.
+
+I [retested just those two questions](docs/short-answers.md#two-question-follow-up) with the current prompt. One reply now names the conditions that change the advice. The other dates the example to 2024. Both grew past the 120-character target but still fit in one chat viewport at 390 × 844. The page can also quote a missing condition or dated example directly below the answer. These cases helped shape the rules, so they only measure regressions on the examples tested.
 
 ## How one word changes the ranking
 
@@ -71,6 +73,7 @@ node scripts/search.mjs "租房押金怎么退"
 node scripts/search.mjs "4-4"
 node --test
 node docs/check-answer-prompt.mjs
+node docs/check-answer-notes.mjs
 node docs/check-references.mjs
 node docs/check-passages.mjs
 node docs/check-reader.mjs
@@ -85,6 +88,8 @@ node docs/check-reader.mjs
 ### 回答有多长
 
 普通问题尽量用一到三句话答清楚，保留例外和适用条件。书摘不足时直接说明缺了什么。原书标为「有争议」或「待核实」的编号会显示提醒，点开后可直接阅读备注。部分以年份开头的条目会在来源卡片标出原文提到的年份。
+
+涉及统计时，优先交代数据所属年份。建议有例外时，优先说明何时要停或改用其他做法。如果回答只引用一条可核对的原文，网页有时会在回答内用竖线标出遗漏的条件、算例年份或统计原句。补充只取自这次引用的版本，不会写进后续对话，也不会多调用一次模型。没有补充仍可能有遗漏。
 
 [八道模拟题的新旧回答对照](docs/short-answers.md#what-changed)记录了变化和仍需核对的地方。运行 `node docs/check-answer-prompt.mjs` 可以离线检查发送给模型的提问、书摘和提示词是否与这次测试一致。
 
