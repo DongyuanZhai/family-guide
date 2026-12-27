@@ -41,13 +41,14 @@ function element() {
     close() { this.open = false; },
     click() { this.onclick(); },
     replaceWith(node) { this.children = [node]; },
-    remove() {},
+    remove() { this.removed = true; },
   };
 }
 
 // Submit through the actual page handlers. Observe the next request, not a copy of history.
 function page(fetchNext, clock = globalThis, loadNotes = async () => ({ answerNotes })) {
   const nodes = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(m => [m[1], element()]));
+  nodes.topic.hidden = /id="topic" hidden/.test(html);
   for (const node of Object.values(nodes)) node.classList.remove = node.classList.delete;
   const requests = [], storage = new Map([["code", "demo"]]);
   const { chat, form, gate, input } = nodes;
@@ -78,6 +79,94 @@ function page(fetchNext, clock = globalThis, loadNotes = async () => ({ answerNo
   return { ...nodes, submit, requests, storage,
     reply: () => chat.children.findLast(n => n.className.startsWith("msg ai")) };
 }
+
+const dividers = app => app.chat.children.filter(n => n.className === "topic-divider" && !n.removed);
+
+test("a new topic sends no earlier turns, then keeps only its own last three completed pairs", async () => {
+  const app = page(() => stream(delta("答" + app.requests.length, "stop") + end));
+  assert.equal(app.topic.hidden, true);
+  await app.submit("之前的事");
+  assert.equal(app.topic.hidden, false);
+  await app.submit("再说说");
+  assert.equal(app.requests[1].history[0].content, "之前的事");
+  const earlier = app.reply();
+  app.input.value = "租房押金";
+  app.newTopic.click();
+  assert.equal(app.input.value, "租房押金");
+  assert.equal(app.requests.length, 2);
+  assert.equal(app.newTopic.textContent, "取消换题");
+  await app.submit(app.input.value);
+  assert.equal(app.newTopic.textContent, "换个话题");
+  assert.deepEqual(app.requests[2].history, []);
+  assert.ok(app.chat.children.includes(earlier));
+  const divider = dividers(app)[0];
+  assert.equal(app.chat.children[app.chat.children.indexOf(divider) + 1].innerHTML, "租房押金");
+  for (const q of ["怎么写", "给谁", "哪天", "再讲一下"]) await app.submit(q);
+  const contents = i => app.requests[i].history.map(m => m.content);
+  assert.deepEqual(contents(3), ["租房押金", "答3"]);
+  assert.deepEqual(contents(6), ["怎么写", "答4", "给谁", "答5", "哪天", "答6"]);
+  assert.equal(dividers(app).length, 1);
+  app.newTopic.click();
+  await app.submit("另一件事");
+  assert.deepEqual(contents(7), []);
+  assert.equal(dividers(app).length, 2);
+});
+
+test("an interrupted topic change preserves the draft and can be cancelled to resume the old conversation", async () => {
+  let finish;
+  const app = page(() => app.requests.length === 2 ?
+    new Promise(resolve => { finish = resolve; }) : stream(ok));
+  await app.submit("工期");
+  app.newTopic.click();
+  await app.submit("  ");
+  assert.equal(app.requests.length, 1);
+  const pending = app.submit("另一个问题");
+  assert.equal(app.newTopic.disabled, true);
+  assert.deepEqual(app.requests[1].history, []);
+  app.input.value = "等一下，还是想问工期";
+  finish(stream(delta("不完整")));
+  await pending;
+  assert.equal(app.newTopic.disabled, false);
+  assert.equal(app.newTopic.textContent, "取消换题");
+  assert.equal(app.input.value, "等一下，还是想问工期");
+  assert.equal(dividers(app).length, 0);
+  app.newTopic.click();
+  await app.submit(app.input.value);
+  assert.deepEqual(app.requests[2].history, [
+    { role: "user", content: "工期" }, { role: "assistant", content: "收到。" },
+  ]);
+});
+
+test("signing back in preserves a pending switch but never resends a question", async () => {
+  const app = page(() => app.requests.length === 2 ? new Response(null, { status: 401 }) : stream(ok));
+  await app.submit("工期");
+  app.newTopic.click();
+  await app.submit("押金");
+  assert.equal(dividers(app).length, 0);
+  app.codeInput.value = "renewed";
+  app.codeBtn.click();
+  assert.equal(app.requests.length, 2);
+  assert.equal(app.input.value, "押金");
+  await app.submit(app.input.value);
+  assert.deepEqual(app.requests[2], { question: "押金", code: "renewed", history: [] });
+  assert.equal(dividers(app).length, 1);
+});
+
+test("a fresh topic opens a blank reader unless a new question is already drafted", async () => {
+  const app = page(() => stream(ok));
+  await app.submit("工期");
+  app.newTopic.click();
+  await app.openBook.onclick();
+  const field = app.lookup.children.find(el => el.className === "book-form").children[0];
+  assert.equal(field.value, "");
+  app.lookupBox.close();
+  app.input.value = "押金";
+  await app.openBook.onclick();
+  assert.equal(field.value, "押金");
+  app.lookupBox.close();
+  await app.submit(app.input.value);
+  assert.deepEqual(app.requests[1].history, []);
+});
 
 test("an omitted data year appears in the finished bubble without changing history or fetching again", async () => {
   const raw = "当地登记了 120 万对。（第 8 节第 6 条）";
@@ -142,6 +231,9 @@ test("the source card still opens when the inline citation module fails to load"
   await app.submit("问题");
   const panel = app.chat.children.at(-1).children[0];
   const card = panel.children.find(node => node.className === "passage");
+  app.newTopic.click();
+  await app.submit("换个问题");
+  assert.deepEqual(app.requests[1].history, []);
   globalThis.document = { createElement: element };
   card.open = true;
   try { await card.toggle(); } finally { delete globalThis.document; }

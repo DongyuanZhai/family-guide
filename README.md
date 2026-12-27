@@ -25,6 +25,10 @@ The speaker keeps promising three days for a task that takes more than a week. E
 
 [See the same sample reply with each retrieval mode](docs/retrieval.md#when-a-citation-is-missing)
 
+## Change the subject without losing the conversation
+
+After a complete reply, tap **换个话题** above the question box. The next question goes to search and generation without the previous conversation. Earlier answers and their citations stay on screen. Once the new reply finishes, follow-ups refer to the new topic. **取消换题** cancels a pending switch, including after a failed request.
+
 ## Check a citation on a phone
 
 Tap a blue number in a finished answer to read the passage. **返回回答** returns to the same citation and keeps the next draft. The screens below use a scripted answer and the real book search. The panel on the right shows the original wording, evidence grade and link to the chapter.
@@ -59,7 +63,7 @@ The [synthetic examples](docs/reader-cases.json) draw on titles and descriptions
 ## From a question to a source
 
 1. **Index the guide.** A [weekly refresh](.github/workflows/update-book.yml) turns the book into entries and builds two indexes. Each index carries a fingerprint of the book it belongs to.
-2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches use the last user question to retain context.
+2. **Search twice.** [BM25](lib/bm25.mjs) scores Chinese character pairs, words and numbers across seven fields. [Model2Vec](lib/embeddings.mjs) encodes the question locally and compares it with every entry by cosine similarity. Both searches include the previous question within the same topic. The answer model sees up to three completed exchanges from that topic.
 3. **Merge the rankings.** [Weighted reciprocal rank fusion](lib/retrieval.mjs) combines up to 24 candidates from each list. A full title match takes priority. If the vector files are missing, damaged or stale, keyword retrieval still works.
 4. **Answer and check.** The [Pages Function](functions/api/ask.js) sends up to 12 entries to DeepSeek and streams the answer to the [mobile page](public/index.html). The reader opens passages from the same edition and flags numbers missing from the search results. A matching number alone cannot establish that a passage supports the answer.
 5. **Recover from an interruption.** If the reply breaks off or stalls for two minutes, the page keeps the draft and leaves the incomplete reply out of chat history. Readers can look up the question without retrying the answer.
@@ -84,6 +88,12 @@ node docs/check-reader.mjs
 ## 中文使用与部署
 
 这是我给爸妈写的中文问答网页。遇到拿不准的事，可以用平常说话的方式提问。回答结束后，点蓝色编号就能对照书里怎么说。点「返回回答」可以接着看，刚写的草稿也会保留。家庭服务需要口令，上图使用预写的演示回答。
+
+### 追问和换话题
+
+接着问同一件事，直接输入就好。要问别的事，点输入框上方的「换个话题」再发送。新问题不会带上之前的问答，往上翻仍能看旧回答和原文。等回答完整显示后，再追问就会接着新话题。
+
+如果发送失败，可以重试，或点「取消换题」接着原来的话题问。右上角的「重新开始」会清空当前页面的对话。
 
 ### 回答有多长
 

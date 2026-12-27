@@ -81,6 +81,24 @@
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
     .chips button { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; color: var(--text); }
     .welcome { color: var(--muted); font-size: 0.95em; margin: 0 0 14px; }
+    #topic:not([hidden]) {
+      display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap;
+      padding: 0 14px; background: var(--card); border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 0.85em;
+    }
+    #topic.fresh { color: var(--accent); font-weight: 600; }
+    #newTopic {
+      min-height: 44px; padding: 0 6px; cursor: pointer; background: none; border: 0;
+      color: var(--accent); font: inherit; font-weight: 600; text-underline-offset: 4px;
+    }
+    #newTopic:disabled { cursor: default; opacity: 0.6; }
+    #newTopic:enabled:is(:hover, :focus-visible) { text-decoration: underline; }
+    #topic:not([hidden]) + form { border-top: 0; padding-top: 0; }
+    .topic-divider {
+      display: flex; align-items: center; gap: 12px; margin: 8px 0 16px;
+      font-size: 0.85em; color: var(--muted);
+    }
+    .topic-divider::before, .topic-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
     form {
       display: flex; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--card);
       padding-bottom: calc(10px + env(safe-area-inset-bottom));
@@ -153,6 +171,10 @@
     </div>
   </main>
 
+  <div id="topic" hidden>
+    <span id="topicHint" role="status">接着上文回答</span>
+    <button id="newTopic" type="button" aria-describedby="topicHint">换个话题</button>
+  </div>
   <form id="form">
     <textarea id="input" rows="1" aria-label="您的问题" placeholder="输入您的问题" required></textarea>
     <button id="send" type="submit">发送</button>
@@ -167,7 +189,17 @@
     const input = document.getElementById("input");
     const send = document.getElementById("send");
     const gate = document.getElementById("gate");
-    const history = [];
+    const topic = document.getElementById("topic");
+    const newTopic = document.getElementById("newTopic");
+    const topicHint = document.getElementById("topicHint");
+    let history = [], fresh = false;
+    function setFresh(value) {
+      fresh = value;
+      topic.className = fresh ? "fresh" : "";
+      topicHint.textContent = fresh ? "只看这次的问题" : "接着上文回答";
+      newTopic.textContent = fresh ? "取消换题" : "换个话题";
+    }
+    newTopic.onclick = () => setFresh(!fresh);
     let code = "";
     let loginVersion = 0;
     try { code = localStorage.getItem("code") || ""; } catch {}
@@ -227,7 +259,7 @@
         openBook.disabled = false;
       }
     }
-    openBook.onclick = () => openReader(input.value.trim() || lastQuestion);
+    openBook.onclick = () => openReader(input.value.trim() || (fresh ? "" : lastQuestion));
     if (!code) gate.classList.remove("hidden");
     document.getElementById("codeBtn").onclick = () => {
       const v = document.getElementById("codeInput").value.trim();
@@ -417,7 +449,16 @@
       input.value = ""; input.style.height = "auto";
       lastQuestion = q;
       const loginAtSend = loginVersion;
-      send.disabled = true;
+      send.disabled = newTopic.disabled = true;
+      // One explicit boundary controls both retrieval and the answer prompt.
+      const context = fresh ? [] : history;
+      let divider;
+      if (fresh) {
+        divider = document.createElement("div");
+        divider.className = "topic-divider";
+        divider.textContent = "新话题";
+        chat.appendChild(divider);
+      }
       add("me", esc(q));
       const ai = add("ai", '<span class="thinking">正在翻书</span>');
 
@@ -435,7 +476,7 @@
           method: "POST",
           signal: request.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: q, history: history.slice(-6), code }),
+          body: JSON.stringify({ question: q, history: context, code }),
         });
         resetTimeout();
         if (!res.ok) {
@@ -457,12 +498,20 @@
           if (follow) chat.scrollTop = chat.scrollHeight;
         });
         if (request.signal.aborted) throw new Error();
-        history.push({ role: "user", content: q }, { role: "assistant", content: text });
+        // Commit at [DONE]. Only the last three complete pairs can be sent.
+        history = [...context.slice(-4), { role: "user", content: q }, { role: "assistant", content: text }];
+        if (topic.hidden) {
+          const follow = nearEnd();
+          topic.hidden = false;
+          if (follow) chat.scrollTop = chat.scrollHeight;
+        }
+        if (fresh) setFresh(false);
 
         const align = followAnswer(ai);
         void showNotes(ai, text, res, ver, align);
         void showSources(ai, text, res, ver, align);
       } catch (err) {
+        divider?.remove();
         ai.className = "msg ai error";
         ai.setAttribute("role", "alert");
         ai.textContent = request.signal.aborted ? "等待回答超时，请重新发送问题。" :
@@ -482,7 +531,7 @@
         chat.scrollTop = chat.scrollHeight;
       } finally {
         clearTimeout(idle);
-        send.disabled = false;
+        send.disabled = newTopic.disabled = false;
       }
     });
   </script>
