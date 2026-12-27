@@ -54,8 +54,8 @@ test("opening a draft sends nothing; examples submit only the chosen question an
   reader.prepare("未发送的对话草稿");
   assert.equal(input.value, "未发送的对话草稿");
   assert.equal(calls.length, 0);
-  const examples = root.find("book-examples").children.filter(e => e.name === "button");
-  assert.ok(examples.length > 1);
+  const examples = root.find("book-examples").children.filter(e => e.className === "book-example");
+  assert.equal(examples.length, 4);
   for (const example of examples) {
     reader.prepare();
     example.onclick();
@@ -82,6 +82,49 @@ test("opening a draft sends nothing; examples submit only the chosen question an
   all.onclick();
   assert.deepEqual(order(), ["标题1", "标题2", "标题3"]);
   assert.equal(calls.length, examples.length);
+});
+
+test("a direct example opens the exact passage and replaces it on an incomplete or absent number", async t => {
+  const row = { ...entry(4), id: "4-4", label: "第 4 节第 4 条" };
+  const responses = [
+    { reference: { section: "4", number: "4" }, results: [row] },
+    { reference: { section: null, number: "4" }, results: [] },
+    { reference: { section: "96", number: "4" }, results: [] },
+  ];
+  const ui = mount(t, () => ok({ version, keywordIds: [], ...responses.shift() }));
+  ui.root.find("book-by-number").onclick();
+  await ui.form.done;
+  assert.deepEqual(JSON.parse(ui.calls[0][1].body), { question: "4-4", code: "demo" });
+  assert.equal(ui.choices.hidden, true);
+  assert.equal(ui.list.children.length, 1);
+  assert.equal(ui.list.children[0].open, true);
+  assert.match(ui.status.textContent, /按条目编号/);
+  assert.match(ui.list.textContent, /第 4 节第 4 条.*正文/);
+  await ui.send("第４条");
+  assert.match(ui.status.textContent, /节号/);
+  assert.equal(ui.list.children.length, 0);
+  await ui.send("96-4");
+  assert.match(ui.status.textContent, /没有第 96 节第 4 条/);
+  assert.equal(ui.list.children.length, 0);
+  assert.equal(ui.choices.hidden, true);
+});
+
+test("unrelated, ambiguous or mismatched results cannot be shown as an exact reference", async t => {
+  const exact = { version, reference: { section: "1", number: "1" }, results: [entry(1)], keywordIds: [] };
+  assert.equal(checkResults(exact, "第 １ 節第 01 条").results[0].id, "1-1");
+  assert.throws(() => checkResults(exact, "1-2"));
+  assert.throws(() => checkResults(exact, "普通问题"));
+  assert.throws(() => checkResults(book, "1-1"));
+  for (const change of [
+    { reference: null }, { reference: { section: "", number: "1" } },
+    { reference: { section: "1", number: 1 } }, { reference: { section: null, number: "1" } },
+    { reference: { section: "1", number: "01" } }, { reference: { section: "1", number: "2" } },
+    { keywordIds: ["1-1"] }, { results: [entry(1), entry(2)] },
+  ]) assert.throws(() => checkResults({ ...exact, ...change }));
+  const ui = mount(t, () => ok(exact));
+  await ui.send("1-2");
+  assert.equal(ui.list.children.length, 0);
+  assert.match(ui.status.textContent, /暂时无法/);
 });
 
 test("a mismatched edition rejects the response; unsafe or stale chapter URLs never become links", async t => {

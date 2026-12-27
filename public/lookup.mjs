@@ -1,5 +1,6 @@
 // A reader is separate from a chat turn. No question history or local storage.
 import { appendChapter, chapterUrl, tag } from "./sources.mjs";
+import { referenceFor } from "./reference.mjs";
 
 class InvalidCode extends Error {}
 
@@ -16,8 +17,8 @@ export async function requestSearch(question, signal, code) {
   return data;
 }
 
-export function checkResults(data) {
-  const { version, results, keywordIds } = data;
+export function checkResults(data, question) {
+  const { version, results, keywordIds, reference } = data;
   if (typeof version !== "string" || !version.trim() || !Array.isArray(results) || results.length > 15 ||
       !Array.isArray(keywordIds) || keywordIds.length > 3 || new Set(keywordIds).size !== keywordIds.length) {
     throw new Error();
@@ -34,7 +35,20 @@ export function checkResults(data) {
   }
   if (keywordIds.some(id => !byId.has(id)) ||
       results.slice(12).some(e => !keywordIds.includes(e.id))) throw new Error();
-  return { results: [...byId.values()], keywords: keywordIds.map(id => byId.get(id)) };
+  // Never label a normal ranked hit, a different number or a prior response
+  // as the entry the reader asked to open.
+  if (reference !== undefined) {
+    const part = s => typeof s === "string" && /^(0|[1-9]\d{0,5})$/.test(s);
+    if (!reference || !part(reference.number) ||
+        (reference.section !== null && !part(reference.section)) ||
+        keywordIds.length || results.length > 1 ||
+        (results.length && results[0].id !== reference.section + "-" + reference.number)) throw new Error();
+  }
+  if (question !== undefined) {
+    const asked = referenceFor(question);
+    if (asked?.section !== reference?.section || asked?.number !== reference?.number) throw new Error();
+  }
+  return { results: [...byId.values()], keywords: keywordIds.map(id => byId.get(id)), reference };
 }
 
 function button(label, className) {
@@ -87,7 +101,7 @@ export function mountLookup(root, { lookup, close, offline = false, onUnauthoriz
   form.setAttribute("role", "search");
   const input = tag("input");
   input.type = "search";
-  input.placeholder = "输入关键词或一句话";
+  input.placeholder = "关键词、问题或编号";
   input.autocomplete = "off";
   input.setAttribute("aria-label", "查书内容");
   input.setAttribute("enterkeyhint", "search");
@@ -103,6 +117,10 @@ export function mountLookup(root, { lookup, close, offline = false, onUnauthoriz
   choices.append(all, byWord);
   const list = tag("div", "", "book-list");
   const suggestions = tag("div", "", "book-examples");
+  const byNumber = button("", "book-by-number");
+  byNumber.append(tag("span", "按编号查原文"), tag("span", "试试 4-4"));
+  byNumber.onclick = () => { input.value = "4-4"; form.requestSubmit(); };
+  suggestions.append(byNumber);
   suggestions.append(tag("h3", "试试这些问题"));
   for (const [name, text] of examples) {
     const option = button("", "book-example");
@@ -114,6 +132,20 @@ export function mountLookup(root, { lookup, close, offline = false, onUnauthoriz
   root.replaceChildren(mast, title, hint, form, choices, status, suggestions, list, credit);
   let active, current;
   function show(keywordOnly) {
+    if (current.reference) {
+      const { section, number } = current.reference;
+      if (section === null) {
+        status.textContent = "请补上节号。例如，输入 4-4 可以查看第 4 节第 4 条。";
+      } else if (!current.results.length) {
+        status.textContent = "本版没有第 " + section + " 节第 " + number + " 条。请核对编号或换用关键词。";
+      } else {
+        const card = passage(current.results[0]);
+        card.open = true;
+        list.replaceChildren(card);
+        status.textContent = "已按条目编号打开原文。";
+      }
+      return;
+    }
     all.setAttribute("aria-pressed", String(!keywordOnly));
     byWord.setAttribute("aria-pressed", String(keywordOnly));
     const rows = keywordOnly ? current.keywords : current.results;
@@ -153,7 +185,7 @@ export function mountLookup(root, { lookup, close, offline = false, onUnauthoriz
       const data = await lookup(q, request.signal);
       if (active !== request) return;
       if (request.signal.aborted) throw new Error();
-      current = checkResults(data);
+      current = checkResults(data, q);
       choices.hidden = !current.keywords.length || current.results.length === current.keywords.length &&
         current.results.every((entry, i) => entry.id === current.keywords[i].id);
       show(false);
