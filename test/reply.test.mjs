@@ -142,6 +142,34 @@ test("a split Chinese reply renders progressively, accepts usage and commits onl
   ]);
 });
 
+test("short answers preserve initial numbers and inline citations across stream chunks", async () => {
+  const text = "120、119\n3、5、7\n2026、2027\n1.5 天\nhttps://example.invalid，见第 1 节第 1 条。";
+  const app = page(() => stream(delta(text.slice(0, -5)) + delta(text.slice(-5), "stop") + end));
+  await app.submit("原文写的是什么？");
+  const answer = app.reply().innerHTML;
+  assert.ok(answer.startsWith("<p>120、119</p><p>3、5、7</p><p>2026、2027</p><p>1.5 天</p>"));
+  assert.ok(answer.endsWith("</a>，见第 1 节第 1 条。</p>"));
+  assert.match(app.chat.children.at(-1).textContent, /回答提到的原文 · 1/);
+  await app.submit("再问");
+  assert.equal(app.requests[1].history[1].content, text);
+});
+
+test("ordinary ordered steps still render as a list", async () => {
+  const app = page(() => stream(delta("1、先看\n2. 再选\n3) 核对", "stop") + end));
+  await app.submit("分几步？");
+  assert.equal(app.reply().innerHTML, "<ol><li>先看</li><li>再选</li><li>核对</li></ol>");
+});
+
+test("a plain statement of insufficient evidence is complete without an invented source", async () => {
+  const text = "这次查到的内容无法说明你家的实际开销。";
+  const app = page(() => stream(delta(text, "stop") + end));
+  await app.submit("我家实际付了多少？");
+  assert.equal(app.reply().innerHTML, "<p>" + text + "</p>");
+  assert.match(app.chat.children.at(-1).textContent, /回答未标注条目编号/);
+  await app.submit("继续");
+  assert.equal(app.requests[1].history[1].content, text);
+});
+
 test("legacy streams may end without a finish reason or final newline, even with broken source metadata", async () => {
   const app = page(() => new Response(delta("旧版") + end, { headers: { ...headers, "X-Sources": "%" } }));
   await app.submit("问题");

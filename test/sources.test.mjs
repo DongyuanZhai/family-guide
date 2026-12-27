@@ -29,6 +29,8 @@ test("numeric references handle spacing, repeated mentions, leading zeros and fu
 test("inline and panel references agree on traditional labels, link text and paragraph breaks", () => {
   assert.deepEqual(citationIds("第 ０４ 節第 **４** 條、第4节第4条、第４節第 ６ 条"), ["4-4", "4-6"]);
   assert.deepEqual(citationIds("https://example.invalid/第4节第4条 另见第4节第5条"), ["4-5"]);
+  assert.deepEqual(citationIds("https://example.invalid/第4节第4条，见第4节第5条"), ["4-5"]);
+  assert.deepEqual(citationIds("https://example.invalid（第 4 节第 5 条）"), ["4-5"]);
   assert.deepEqual(citationIds("查阅 **https://example.invalid**，见第 4 节第 4 条。"), ["4-4"]);
   assert.deepEqual(citationIds("第4节**https://example.invalid**第4条"), []);
   assert.deepEqual(citationIds("https://example.invalid/a<第4节第4条"), []);

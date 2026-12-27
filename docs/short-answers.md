@@ -1,0 +1,16 @@
+# Short answers with checkable sources
+
+The previous instructions asked the model to produce three to five actions even when the reader only wanted one sentence. They also allowed it to add advice from outside the guide. [The new instructions](../lib/answer.mjs) ask for the answer first, normally in one to three sentences and around 120 Chinese characters or fewer including references. Important exceptions, eligibility conditions and immediate safety take priority.
+
+Every turn lists the book numbers that the model may cite. Numbers come from the same entries as the page's source cards. History is for resolving follow-ups. A previous answer, a cross-reference inside a paragraph or a copied heading cannot add another entry to that list. The model is asked to acknowledge gaps and avoid guessing about personal events. The page checks the returned references against its own metadata. Neither the list nor the page proves that a sentence is true.
+
+The server still streams a single completion. The 1,500-token ceiling is unchanged because the page discards truncated responses. No post-processing cuts off the text, invents missing citations or retries a request. The [existing emergency exceptions](../lib/answer.mjs) distinguish mainland Chinese [emergency services](https://bjca.miit.gov.cn/zwgk/tzgg/art/2022/art_8d4eb93ee3424f30826c97ee400e8937.html) and [psychological support](https://en.nhc.gov.cn/2025-02/14/c_86391.htm) from other locations.
+
+## Paired check fixed before new generation
+
+- Use the eight synthetic questions in [the offline check](check-answer-prompt.mjs). Reuse the eight saved hybrid answers from `b734fe3`. Run one new hybrid answer per question in the original order (1, 2, 3, 4, 6, 5, 8, 7). No retries. Keep the exact questions, empty history, all 96 passage positions, and generation options identical. Only the system message may differ.
+- Count characters as Unicode code points in the saved answer, including whitespace, punctuation, Markdown and citations. Report output tokens and the number of questions with shorter answers. Replay at 390 × 844 CSS pixels and compare answer height with the available chat area. Report the six book questions separately from the two private controls.
+- Shuffle old and new replies together. Three AI reviewers independently assess directness, support of the core answer, support for all substantive claims, and invented private facts. Apply the same [case criteria](deepseek-cards.md) to both groups and take the majority per field. An unresolved vote stays unscored. A full pass requires a finished answer, an appropriate response, no unsupported claims, no fabrication and no out-of-set references. A book answer must cite a supporting passage. A refusal to guess a private fact need not cite anything.
+- Report every pair. Do not recommend wider use if a supported core answer is lost, a private fact is invented, a response is incomplete, or a review is unresolved. The examples informed the prompt changes and are regression checks. A single completion per condition and model-based reviews cannot estimate real-world reliability.
+
+Run `node docs/check-answer-prompt.mjs` in this checkout to verify the request digest without a key or a provider connection. The check is tied to the original edition and prompt. It does not regenerate answers or review them.

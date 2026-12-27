@@ -255,7 +255,7 @@
     function inline(s) {
       return esc(s)
         .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-        .replace(/(https?:\/\/[^\s<）)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+        .replace(/(https?:\/\/[^\s<（），。；！？、)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
     }
     function render(md) {
       const out = []; let list = null;
@@ -266,8 +266,8 @@
         if (!line.trim()) { close(); continue; }
         if ((m = line.match(/^#{1,4}\s+(.*)/))) { close(); out.push(`<h3>${inline(m[1])}</h3>`); }
         else if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push(`<li>${inline(m[1])}</li>`); }
-        // 1.5 天、29.7% 等小数不能被当成编号，丢掉小数点前面的数字。
-        else if ((m = line.match(/^\s*\d+(?:\.(?!\d)|[、)])\s*(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
+        // 保留句首的电话、年份、小数和并列数字，例如“120、119”和“1.5 天”。
+        else if ((m = line.match(/^\s*[1-9]\d?(?:\.(?!\d)|、(?!\s*\d)|\))\s*(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push(`<li>${inline(m[1])}</li>`); }
         else { close(); out.push(`<p>${inline(line)}</p>`); }
       }
       close();

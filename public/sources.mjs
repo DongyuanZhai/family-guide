@@ -21,7 +21,7 @@ export function citationIds(text) {
   // As in inline(), links cannot extend past the end of a bold text node.
   // Keep a gap for each link so its two neighbors cannot form a new label.
   const visible = text.split(/\*\*(.+?)\*\*/g)
-    .map(part => part.replace(/https?:\/\/[^\s）)]+/g, "\0")).join("");
+    .map(part => part.replace(/https?:\/\/[^\s（），。；！？、)]+/g, "\0")).join("");
   return [...new Set(Array.from(printedReferences(visible), ref => ref.id))];
 }
 
