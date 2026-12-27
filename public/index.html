@@ -44,11 +44,19 @@
     .msg { max-width: 92%; margin: 0 0 14px; padding: 12px 16px; border-radius: 14px; word-break: break-word; }
     .msg.me { background: var(--me); margin-left: auto; border-bottom-right-radius: 4px; }
     .msg.ai { background: var(--card); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    @media (max-width: 368px) {
+      main { padding-inline: 10px; }
+      .msg.ai { max-width: 100%; padding-inline: 12px; }
+    }
     .msg.ai p { margin: 0 0 0.6em; } .msg.ai p:last-child { margin-bottom: 0; }
     .msg.ai h1, .msg.ai h2, .msg.ai h3 { font-size: 1.05em; margin: 0.8em 0 0.3em; }
     .msg.ai ul, .msg.ai ol { padding-left: 1.3em; margin: 0.3em 0 0.6em; }
     .msg.ai li { margin-bottom: 0.4em; }
     .msg.ai a { color: var(--accent); word-break: break-all; }
+    .msg.ai .answer-note {
+      border-left: 3px solid #c67a2d; padding-left: 10px;
+      font-size: 0.94em; margin-top: 0.6em;
+    }
     .msg.ai.error { color: #b42318; }
     .msg.ai.error button {
       display: block; margin-top: 8px; background: var(--bg); color: var(--accent);
@@ -153,6 +161,7 @@
   <script type="module">
     // A missing optional view must not block sign-in or erase a streamed answer.
     const sourcesView = import("./sources.mjs").catch(() => null);
+    const notesView = import("./answer-notes.mjs").catch(() => null);
     const chat = document.getElementById("chat");
     const form = document.getElementById("form");
     const input = document.getElementById("input");
@@ -284,7 +293,44 @@
     }
 
     const nearEnd = () => chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
-    async function showSources(message, answer, response, version) {
+    // Notes, links and the source list may arrive in any order. Preview the
+    // list only in spare space, and never pull someone back after they scroll.
+    function followAnswer(message) {
+      let position = nearEnd() ? chat.scrollTop : null;
+      return () => {
+        if (position === null || message.nextElementSibling !== chat.lastElementChild ||
+            Math.abs(position - chat.scrollTop) > 1) {
+          position = null;
+          return;
+        }
+        const box = message.getBoundingClientRect(), view = chat.getBoundingClientRect();
+        const preview = Math.min(view.height / 3, Math.max(0, view.height - box.height - 16));
+        chat.scrollTop += box.bottom - view.bottom + preview + 8;
+        position = chat.scrollTop;
+      };
+    }
+
+    // An explicit excerpt belongs to the displayed answer only. Neither the
+    // provider's text nor the next question's history should pick up book notes.
+    async function showNotes(message, answer, response, version, align) {
+      try {
+        const view = await notesView;
+        const notes = view?.answerNotes(answer, response.headers.get("X-Sources"), version);
+        if (!notes?.length) return;
+        const box = document.createElement("aside");
+        box.className = "answer-note";
+        box.setAttribute("aria-label", "原文补充");
+        for (const line of notes) {
+          const p = document.createElement("p");
+          p.textContent = line;
+          box.append(p);
+        }
+        message.append(box);
+        align();
+      } catch { /* The quoted answer and source cards remain available. */ }
+    }
+
+    async function showSources(message, answer, response, version, align) {
       const slot = document.createElement("div");
       chat.appendChild(slot);
       try {
@@ -295,13 +341,12 @@
           if (!read) throw new Error("Reader unavailable");
           return read(source, edition);
         });
-        const follow = slot === chat.lastElementChild && nearEnd();
         slot.replaceWith(panel);
-        // Keep the answer visible even when it cites many long titles.
-        if (follow) chat.scrollTop += Math.min(panel.offsetHeight + 20, chat.clientHeight / 3);
+        align();
         // Link only a completed turn. If optional decoration fails, the answer
         // and the full source list are already visible.
         (await citations)?.link(message, answer, header, version);
+        align();
       } catch {
         slot.className = "sources";
         slot.textContent = "暂时无法显示来源，请稍后刷新页面再试。";
@@ -414,7 +459,9 @@
         if (request.signal.aborted) throw new Error();
         history.push({ role: "user", content: q }, { role: "assistant", content: text });
 
-        void showSources(ai, text, res, ver);
+        const align = followAnswer(ai);
+        void showNotes(ai, text, res, ver, align);
+        void showSources(ai, text, res, ver, align);
       } catch (err) {
         ai.className = "msg ai error";
         ai.setAttribute("role", "alert");

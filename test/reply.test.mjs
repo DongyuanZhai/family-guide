@@ -5,12 +5,14 @@ import { runInNewContext } from "node:vm";
 import { onRequestPost } from "../functions/api/ask.js";
 
 import { sourcePanel } from "../public/sources.mjs";
+import { answerNotes } from "../public/answer-notes.mjs";
 import { mountLookup, requestSearch } from "../public/lookup.mjs";
 import { createCitedReader } from "../public/cited-reader.mjs";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const script = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
   .replace('import("./sources.mjs")', 'Promise.resolve(view)')
+  .replace('import("./answer-notes.mjs")', 'loadNotes()')
   .replace('import("./cited-reader.mjs")', 'Promise.resolve({ createCitedReader })')
   .replace('import("./citations.mjs")', 'Promise.reject(new Error("inline view offline"))')
   .replace('import("./lookup.mjs")', 'Promise.resolve(lookupView)');
@@ -44,14 +46,14 @@ function element() {
 }
 
 // Submit through the actual page handlers. Observe the next request, not a copy of history.
-function page(fetchNext, clock = globalThis) {
+function page(fetchNext, clock = globalThis, loadNotes = async () => ({ answerNotes })) {
   const nodes = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(m => [m[1], element()]));
   for (const node of Object.values(nodes)) node.classList.remove = node.classList.delete;
   const requests = [], storage = new Map([["code", "demo"]]);
   const { chat, form, gate, input } = nodes;
   gate.classList.add("hidden");
   runInNewContext(script, {
-    createCitedReader,
+    createCitedReader, loadNotes,
     document: { getElementById: id => nodes[id], querySelector: () => null, createElement: element },
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v),
       removeItem: k => storage.delete(k) },
@@ -76,6 +78,55 @@ function page(fetchNext, clock = globalThis) {
   return { ...nodes, submit, requests, storage,
     reply: () => chat.children.findLast(n => n.className.startsWith("msg ai")) };
 }
+
+test("an omitted data year appears in the finished bubble without changing history or fetching again", async () => {
+  const raw = "当地登记了 120 万对。（第 8 节第 6 条）";
+  const line = "2021 年当地登记了 120 万对。";
+  let pipe;
+  const app = page(() => app.requests.length === 1 ? new Response(new ReadableStream({
+    start(controller) { pipe = controller; },
+  }), { headers: {
+    "X-Book-Version": "abc1234 2026-12-20",
+    "X-Sources": encodeURIComponent(JSON.stringify([{ label: "第 8 节第 6 条", title: "登记统计",
+      url: "https://github.com/eternity4719/HowToLiveBetter/blob/abc1234/book/08-test.md",
+      hints: [{ line }] }])),
+  } }) : stream(ok));
+  const done = app.submit("登记多少？");
+  pipe.enqueue(Buffer.from(delta(raw, "stop")));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.reply().children.length, 0);
+  pipe.enqueue(Buffer.from(end + "\n\n"));
+  await done;
+  await new Promise(resolve => setImmediate(resolve)); // optional module renders independently
+  const bubble = app.reply();
+  assert.equal(bubble.innerHTML, "<p>" + raw + "</p>");
+  assert.equal(bubble.children.length, 1);
+  assert.equal(bubble.children[0].className, "answer-note");
+  assert.equal(bubble.children[0].textContent, "原书数据　" + line);
+  assert.equal(app.requests.length, 1);
+  await app.submit("下一个问题");
+  assert.deepEqual(app.requests[1].history, [
+    { role: "user", content: "登记多少？" }, { role: "assistant", content: raw },
+  ]);
+  assert.equal(app.reply().children.length, 0);
+});
+
+test("incomplete replies never request a note and a missing note module leaves working sources", async () => {
+  let calls = 0;
+  const failed = page(() => stream(delta("被截断。第1节第1条", "length") + end), globalThis,
+    async () => ({ answerNotes() { calls++; return ["should not appear"]; } }));
+  await failed.submit("中断");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 0);
+  assert.equal(failed.reply().role, "alert");
+
+  const answered = page(() => stream(ok), globalThis, async () => { throw Error("Not available"); });
+  await answered.submit("正常");
+  assert.equal(answered.reply().innerHTML, "<p>收到。</p>");
+  assert.equal(answered.reply().children.length, 0);
+  assert.match(answered.chat.children.at(-1).textContent, /第 1 节第 1 条/);
+  assert.equal(answered.requests.length, 1);
+});
 
 test("the source card still opens when the inline citation module fails to load", async t => {
   const version = "9c131a5 2026-12-20";

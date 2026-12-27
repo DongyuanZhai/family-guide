@@ -1,4 +1,4 @@
-import { appendChapter, appendFlags, matchSources, printedReferences, readSources, sourceFlags, tag } from "./sources.mjs";
+import { appendChapter, appendFlags, appendPriceBasis, matchSources, printedReferences, readSources, sourceFlags, tag } from "./sources.mjs";
 
 // Offsets refer to the displayed text, including spaces and full-width digits.
 // Only citations present in the same turn's metadata can be opened.
@@ -43,11 +43,12 @@ function decorate(block, sources, version, open) {
   }
 }
 
-function fill(body, entry, version) {
+function fill(body, entry, version, source) {
   const title = tag("h2", entry.title);
   body.replaceChildren(tag("p", entry.label, "citation-label"), title);
   appendFlags(body, entry);
   body.append(tag("p", entry.human, "citation-text"));
+  appendPriceBasis(body, source);
   const info = entry.grade ? "原书证据等级　" + entry.grade + "　·　" : "";
   body.append(tag("p", info + "书库更新于 " + version.split(" ")[1], "citation-meta"));
   if (entry.note) {
@@ -87,7 +88,7 @@ export function createCitations(dialog, read, canOpen = () => true) {
     dialog.scrollTop = 0;
     try {
       const entry = await read(source, version);
-      if (active === request && dialog.open) fill(body, entry, version);
+      if (active === request && dialog.open) fill(body, entry, version, source);
     } catch {
       if (active !== request || !dialog.open) return;
       body.replaceChildren(tag("p", "暂时无法读取同一版本的原文。请返回回答后重试。"));
@@ -104,7 +105,9 @@ export function createCitations(dialog, read, canOpen = () => true) {
       const { cited } = matchSources(answer, sources);
       const allowed = new Map(cited.filter(e => e.url && e.title.trim()).map(e => [e.id, e]));
       if (!allowed.size) return;
-      for (const block of message.querySelectorAll("p, li, h3")) decorate(block, allowed, version, open);
+      for (const block of message.querySelectorAll("p, li, h3")) {
+        if (!block.closest(".answer-note")) decorate(block, allowed, version, open);
+      }
     },
   };
 }

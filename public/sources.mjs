@@ -60,6 +60,10 @@ export function readSources(header, version) {
       if (typeof item.openingYear === "string" && /^(19|20)\d{2}$/.test(item.openingYear)) {
         source.openingYear = item.openingYear;
       }
+      if (Array.isArray(item.hints) && item.hints.length <= 3 &&
+          item.hints.every(h => typeof h?.line === "string" && h.line.length <= 64)) {
+        source.hints = item.hints;
+      }
       result.push(source);
     }
     return result;
@@ -138,6 +142,15 @@ export function appendFlags(body, entry) {
   if (flags) body.append(tag("strong", flags, "source-note"));
 }
 
+// The one-entry reader returns the short description and notes. A price
+// example can instead be dated in the calculation sent with this turn.
+export function appendPriceBasis(body, source) {
+  const price = source.hints?.find(h => typeof h.label === "string" && /^(?:19|20)\d{2} *年/u.test(h.label) &&
+    typeof h.scope === "string" && h.scope.length <= 64 && h.scope.includes(h.label) &&
+    !/[\p{Cc}\p{Cf}<>]/u.test(h.line + h.scope));
+  if (price) body.append(tag("p", "原书算例　" + price.line + "（" + price.scope + "）", "book-note"));
+}
+
 function passage(source, version, read) {
   const box = tag("details", "", "passage");
   const year = source.openingYear && "原文提到 " + source.openingYear + " 年";
@@ -159,6 +172,7 @@ function passage(source, version, read) {
       excerpt.replaceChildren();
       appendFlags(excerpt, entry);
       excerpt.append(tag("p", entry.human));
+      appendPriceBasis(excerpt, source);
       if (entry.grade) excerpt.append(tag("p", "原书证据等级　" + entry.grade, "book-note"));
       if (entry.note) excerpt.append(tag("p", "原书备注　" + entry.note, "book-note"));
     } catch {
