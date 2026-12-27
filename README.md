@@ -15,6 +15,10 @@ The speaker keeps promising three days for a task that takes more than a week. E
 | 时间 (“time”) | 279 of 785 | 22 | 7 |
 | 工期 (“project duration”) | 2 of 785 | 1 | 1 |
 
+If you already have the reference, open **查原文** and type `4-4` or paste `第 4 节第 4 条`. The reader opens that entry directly from the book, even when the search indexes are unavailable. It checks the whole input so a question that mentions a number still goes through search.
+
+I tried copying the printed label of every entry in the original edition. The previous text search ranked **2 of 785** entries first. The [direct lookup](public/reference.mjs) opened **785 of 785** matching passages. Run `node docs/check-references.mjs` to check seven formats. This measures whether a reference can be reopened, separately from the relevance tests below.
+
 ## Does the app find the right passage?
 
 I tested the [book search endpoint](functions/api/search.js) on **64 entries** from 26 chapters. Two AI writers each covered half the entries, writing a conversational question and a short query for each one. The rows below use the same targets. Each cell counts how often the intended passage appeared at the stated rank or higher.
@@ -44,6 +48,7 @@ With Node.js 22 or newer, run these commands in this branch. They work offline w
 
 ```sh
 node scripts/search.mjs "租房押金怎么退"
+node scripts/search.mjs "4-4"
 node --test
 node docs/check-reader.mjs
 ```
@@ -56,7 +61,11 @@ Add `--json` to the last command to inspect both ordered lists for each question
 
 ### 只想查原文
 
-点右上角的「查原文」，输入关键词或一句话。已有聊天草稿时，页面会把它带入查书框，方便修改。打开窗口不会发送内容。点「查找」或一道例题才会搜索。模型回答中断时，也可以直接点「用这个问题查原文」。
+有编号时，在「查原文」里输入 `4-4` 或粘贴「第 4 节第 4 条」，会直接展开对应条目。繁体和全角数字也可用。只输入「第 4 条」时，页面会提醒补上节号。书里没有这个编号时，页面会提示核对。
+
+单独输入 `4-4` 会按编号查找。要查日期，请写「4 月 4 日」或 `04-04`。带单位的范围、多个编号和完整问句仍按普通搜索处理。条目编号随书库更新可能变化，核对旧回答请使用当时的章节链接。
+
+想搜关键词或一句话时，点右上角的「查原文」。已有聊天草稿时，页面会把它带入查书框，方便修改。打开窗口不会发送内容。点「查找」或一道例题才会搜索。模型回答中断时，也可以直接点「用这个问题查原文」。
 
 「全部结果」先列出最多 12 条检索结果，再补上尚未出现的关键词前 3 条。「关键词匹配」只看这 3 条以内的结果。点开条目可看正文、原书备注和证据等级。查书不会改变聊天草稿、历史或发给回答模型的条目。
 
