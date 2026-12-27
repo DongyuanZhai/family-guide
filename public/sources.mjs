@@ -54,7 +54,13 @@ export function readSources(header, version) {
       const [id] = citationIds(item.label);
       if (!id || !/^[1-9]\d{0,5}-[1-9]\d{0,5}$/.test(id) || seen.has(id) || labelFor(id) !== item.label) return null;
       seen.add(id);
-      result.push({ id, label: item.label, title: item.title, url: chapterUrl(item.url, version, id) });
+      const source = { id, label: item.label, title: item.title, url: chapterUrl(item.url, version, id) };
+      if (item.dispute === true) source.dispute = true;
+      if (item.todo === true) source.todo = true;
+      if (typeof item.openingYear === "string" && /^(19|20)\d{2}$/.test(item.openingYear)) {
+        source.openingYear = item.openingYear;
+      }
+      result.push(source);
     }
     return result;
   } catch {
@@ -123,16 +129,20 @@ export function appendChapter(body, source) {
   body.append(a);
 }
 
+export function sourceFlags(entry) {
+  return [entry.dispute === true && "有争议", entry.todo === true && "待核实"].filter(Boolean).join(" · ");
+}
+
 export function appendFlags(body, entry) {
-  if (entry.dispute || entry.todo) {
-    const flags = [entry.dispute && "有争议", entry.todo && "待核实"].filter(Boolean);
-    body.append(tag("strong", flags.join(" · "), "source-note"));
-  }
+  const flags = sourceFlags(entry);
+  if (flags) body.append(tag("strong", flags, "source-note"));
 }
 
 function passage(source, version, read) {
   const box = tag("details", "", "passage");
-  const summary = tag("summary", source.label + "　" + source.title);
+  const year = source.openingYear && "原文提到 " + source.openingYear + " 年";
+  const label = [source.label, sourceFlags(source), year].filter(Boolean).join(" · ");
+  const summary = tag("summary", label + "　" + source.title);
   const body = tag("div", "", "passage-copy");
   const excerpt = tag("div");
   excerpt.setAttribute("aria-live", "polite");

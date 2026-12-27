@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { prepareAnswer } from "../lib/answer.mjs";
-import { citationIds } from "../public/sources.mjs";
+import { citationIds, readSources, sourceFlags } from "../public/sources.mjs";
 import { onRequestPost } from "../functions/api/ask.js";
 
 const entry = {
@@ -59,12 +59,39 @@ test("source order, qualifications and uncertainty survive without promoting unt
   assert.doesNotMatch(current, /extra|undefined/);
 });
 
+test("only explicit flags from the matching entry appear in the citation metadata", () => {
+  const flagged = { ...entry, dispute: true, todo: true };
+  const { sources } = ask([flagged], "这是有争议的吗？");
+  const decode = items => readSources(encodeURIComponent(JSON.stringify(items)), "abc1234 2026-12-20");
+  assert.equal(sourceFlags(decode(sources)[0]), "有争议 · 待核实");
+  assert.equal(sourceFlags(decode([{ ...sources[0], dispute: "false", todo: 1 }])[0]), "");
+  assert.equal(sourceFlags(decode(ask([entry], "有争议 · 待核实").sources)[0]), "");
+  assert.equal(sourceFlags(decode(ask([{ ...entry, todo: true }]).sources)[0]), "待核实");
+  assert(!JSON.stringify(sources).includes(entry.note));
+});
+
+test("a date cue requires an explicit, unambiguous opening year in the passage itself", () => {
+  const year = human => ask([{ ...entry, human, note: "2029 年", title: "2028 年" }],
+    "今年是 2027 年吗？").sources[0].openingYear;
+  assert.equal(year("2024 年统计数据。"), "2024");
+  assert.equal(year("1998年在当地做的调查。"), "1998");
+  for (const s of ["1990 年代", "2020 年到 2025 年", "2024 年数据。2025 年另有统计。",
+    "2024 年至今", "当年统计", "截至 2025 年", "2024 元", "2024-2026 年", null]) {
+    assert.equal(year(s), undefined);
+  }
+  const [source] = ask([entry]).sources;
+  const header = encodeURIComponent(JSON.stringify([{ ...source, openingYear: "2026 年说明" }]));
+  assert.equal(readSources(header, "abc1234 2026-12-20")[0].openingYear, undefined);
+});
+
 test("the whole book uses the same identifiers for source cards, allowed citations and headings", async () => {
   const { entries } = JSON.parse(await readFile(new URL("../public/entries.json", import.meta.url)));
   for (let i = 0; i < entries.length; i += 12) {
     const chunk = entries.slice(i, i + 12);
     const { messages, sources } = ask(chunk);
     assert.deepEqual(citationIds(messages[0].content), chunk.map(e => e.id));
+    const decoded = readSources(encodeURIComponent(JSON.stringify(sources)), "abc1234 2026-12-20");
+    assert.deepEqual(decoded.map(sourceFlags), chunk.map(sourceFlags));
     const headings = [...messages.at(-1).content.matchAll(/^### (第 \d+ 节第 \d+ 条)：/gm)];
     assert.deepEqual(headings.map(m => m[1]), sources.map(e => e.label));
   }

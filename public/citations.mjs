@@ -1,4 +1,4 @@
-import { appendChapter, appendFlags, matchSources, printedReferences, readSources, tag } from "./sources.mjs";
+import { appendChapter, appendFlags, matchSources, printedReferences, readSources, sourceFlags, tag } from "./sources.mjs";
 
 // Offsets refer to the displayed text, including spaces and full-width digits.
 // Only citations present in the same turn's metadata can be opened.
@@ -34,7 +34,9 @@ function decorate(block, sources, version, open) {
     const button = tag("button", "", "citation-link");
     button.type = "button";
     button.setAttribute("aria-haspopup", "dialog");
-    button.setAttribute("aria-label", "查看" + source.label + "原文");
+    const flags = sourceFlags(source);
+    if (flags) button.setAttribute("data-caution", flags);
+    button.setAttribute("aria-label", "查看" + source.label + "原文" + (flags ? "，原书标注" + flags : ""));
     button.onclick = () => open(button, source, version);
     button.append(range.extractContents());
     range.insertNode(button);
@@ -50,6 +52,7 @@ function fill(body, entry, version) {
   body.append(tag("p", info + "书库更新于 " + version.split(" ")[1], "citation-meta"));
   if (entry.note) {
     const extra = tag("details");
+    extra.open = Boolean(sourceFlags(entry));
     extra.append(tag("summary", "原书备注"), tag("p", entry.note));
     body.append(extra);
   }

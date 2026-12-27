@@ -13,6 +13,16 @@
   touch-action: manipulation;
   overflow-wrap: anywhere;
 }
+.msg .citation-link[data-caution] {
+  color: var(--book-flag);
+  background: var(--book-paper);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.msg .citation-link[data-caution]::after {
+  content: " · " attr(data-caution);
+  font-size: .9em;
+  font-weight: 600;
+}
 .msg .citation-link:focus-visible, #citationBox :focus-visible {
   outline: 3px solid var(--book-mark);
   outline-offset: 2px;

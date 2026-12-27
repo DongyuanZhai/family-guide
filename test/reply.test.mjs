@@ -154,6 +154,23 @@ test("short answers preserve initial numbers and inline citations across stream 
   assert.equal(app.requests[1].history[1].content, text);
 });
 
+test("book cautions are visible on the collapsed card even without the inline module", async () => {
+  const list = JSON.parse(decodeURIComponent(headers["X-Sources"]));
+  const show = async flag => {
+    const meta = encodeURIComponent(JSON.stringify([{ ...list[0], ...flag }]));
+    const app = page(() => new Response(delta("见第 1 节第 1 条。", "stop") + end,
+      { headers: { ...headers, "X-Sources": meta } }));
+    await app.submit("试试看");
+    const panel = app.chat.children.at(-1).children[0];
+    const card = panel.children.find(node => node.className === "passage");
+    return card.children[0].textContent;
+  };
+  assert.match(await show({ dispute: true }), /第 1 节第 1 条 · 有争议/);
+  assert.match(await show({ todo: true }), /第 1 节第 1 条 · 待核实/);
+  assert.match(await show({ openingYear: "2024" }), /第 1 节第 1 条 · 原文提到 2024 年/);
+  assert.doesNotMatch(await show({}), /有争议|待核实/);
+});
+
 test("ordinary ordered steps still render as a list", async () => {
   const app = page(() => stream(delta("1、先看\n2. 再选\n3) 核对", "stop") + end));
   await app.submit("分几步？");
