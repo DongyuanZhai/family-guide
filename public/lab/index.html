@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f9f8f2">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>换个说法，还能找到原文吗？ · 生活顾问</title>
+  <meta name="description" content="Compare keyword search, hybrid retrieval and two reranking strategies on recorded Chinese questions. No login or model call.">
+  <link rel="stylesheet" href="./lab.css">
+  <script src="./cases.js" defer></script>
+  <script src="./english.js" defer></script>
+  <script src="./lab.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#example" data-en="Skip to comparison">跳到对比</a>
+  <header class="wrap">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+        <path d="M2 8c5-1 10 0 15 4v18C12 26 7 25 2 26z" fill="currentColor"/>
+        <path d="M32 8c-5-1-10 0-15 4v18c5-4 10-5 15-4z" fill="#428775"/>
+        <path d="M17 13v16" stroke="var(--paper)" stroke-width="1.5"/>
+        <path d="M22 2c-1 5-3 7-8 7 1-5 3-7 8-7" fill="#ce8044"/>
+      </svg>
+      <strong data-en="Family Guide">生活顾问</strong>
+      <span data-en="Retrieval lab">检索回放</span>
+    </div>
+    <nav>
+      <button id="lang" type="button" lang="en">English</button>
+      <a href="https://github.com/DongyuanZhai/family-guide" rel="noreferrer" target="_blank">GitHub ↗</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1><span data-en="New wording.">换个说法，</span><em data-en="Same source?">还能找到原文吗？</em></h1>
+        <p data-en="My parents rarely use the book’s exact words. Only 12 of its 785 passages reach the answer model.">爸妈提问时很少照搬书里的词。全书 785 条，回答模型一次只看 12 条。</p>
+      </div>
+      <svg class="books" viewBox="0 0 238 134" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M5 117H229" stroke-opacity=".4"/>
+        <path d="M20 32h24v85H20z" fill="var(--mint)"/><path d="M24 45h16m-16 4h16m-16 54h16"/>
+        <path d="M48 13h27v104H48z" fill="var(--green)"/><path d="M55 23h13v22H55zM54 101h15m-15 5h15" fill="var(--sheet)" stroke="var(--sheet)"/>
+        <path d="M79 26h16v91H79zM83 37h8M83 99h8"/>
+        <path d="M99 19h24v98H99z" fill="var(--gold)"/><path d="M104 28h14m-14 5h14m-14 66h14m-14 5h14"/>
+        <path d="M126 31l20-6 26 86-20 6z" fill="var(--mint)"/><path d="M135 40l11-3m.5 43 11-3m-5 20 10-3"/>
+        <circle cx="132" cy="66" r="38" fill="var(--sheet)"/>
+        <circle cx="132" cy="66" r="33" fill="var(--mint)"/>
+        <path d="M107 46v40m0-18h9m-9 5h9m-9 5h9M145 37l15 46"/>
+        <path d="M120 36v61c7 2 15 3 23 0V35q-10-4-23 1z" fill="var(--gold)"/>
+        <path d="M126 58h11m-11 6h11m-11 6h6M157 94l10 9 6-7-10-9" fill="var(--sheet)"/>
+        <path d="M165 105l9-11 32 26c7 6-1 17-9 11z" fill="var(--green)"/>
+        <path d="M172 33l12-9m-5 21 16-2m-32-19 5-13" stroke="var(--rust)" stroke-width="2.5"/>
+      </svg>
+    </div>
+    <noscript>请启用 JavaScript 查看本地回放。 Enable JavaScript to explore the recorded rankings.</noscript>
+    <section id="example" aria-labelledby="question" tabindex="-1">
+      <div class="examples">
+        <div id="picks"></div>
+        <button type="button" id="browse" aria-haspopup="dialog">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="m12 12 5.5 5.5"/></svg>
+          <span></span>
+        </button>
+      </div>
+      <div class="spread">
+        <article class="case">
+          <div class="row">
+            <span class="eyebrow" id="category"></span>
+            <div class="seg" id="variants"></div>
+          </div>
+          <div id="context"></div>
+          <h2 id="question"></h2>
+          <p id="original" lang="zh-CN" hidden></p>
+          <div id="target"></div>
+          <p id="insight"></p>
+        </article>
+        <section class="ranks" aria-labelledby="rank-title">
+          <h2 id="rank-title" data-en="Where does the passage rank?">目标原文排第几？</h2>
+          <p id="scope"></p>
+          <div id="track"></div>
+          <details id="passages">
+            <summary id="list-title"></summary>
+            <ol id="list"></ol>
+          </details>
+        </section>
+      </div>
+      <p role="status" class="sr" id="status"></p>
+    </section>
+    <section class="stats" aria-labelledby="stats-title">
+      <div>
+        <h2 id="stats-title" data-en="Beyond one example">整组题表现如何？</h2>
+        <label class="sr" for="sample" data-en="Question group">题目分组</label>
+        <select id="sample"></select>
+        <p id="meaning"></p>
+        <div id="changes"></div>
+      </div>
+      <div class="figure">
+        <div class="row">
+          <h3 data-en="Questions with a hit">命中题数</h3>
+          <div class="seg" id="cutoff"></div>
+        </div>
+        <div id="bars" aria-live="polite"></div>
+      </div>
+    </section>
+    <details class="method">
+      <summary data-en="How the replay works">这些结果是怎样得到的？</summary>
+      <div id="notes"></div>
+    </details>
+  </main>
+  <footer class="wrap">
+    <span data-en="Recorded searches · Synthetic questions · No model calls">离线回放 · 模拟提问 · 不调用模型</span>
+    <span><a id="book" target="_blank" rel="noreferrer" data-en="HowToLiveBetter · eternity4719 et al.">《高性价比人生指南》· eternity4719 等</a> · <a target="_blank" rel="noreferrer" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span>
+  </footer>
+  <dialog id="library" aria-labelledby="library-heading">
+    <div class="panel">
+      <div class="row">
+        <h2 id="library-heading" data-en="Browse questions">查找题目</h2>
+        <button id="close" type="button" data-en="Close">关闭</button>
+      </div>
+      <div class="filters">
+        <label for="query" class="sr" data-en="Search for a phrase or an entry number">按问题、标题或条目编号搜索</label>
+        <input type="search" id="query" autocomplete="off">
+        <label for="group" class="sr" data-en="Filter questions">筛选题目</label>
+        <select id="group"></select>
+      </div>
+      <p id="count" role="status"></p>
+      <div id="catalog"></div>
+    </div>
+  </dialog>
+</body>
+</html>
